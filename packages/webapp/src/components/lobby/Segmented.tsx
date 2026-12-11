@@ -5,6 +5,8 @@ type SegmentedProps<T extends string | number> = {
   value: T;
   onChange: (value: T) => void;
   disabled?: boolean;
+  /** Text shown for an option when it differs from the option value. */
+  formatOption?: (option: T) => string;
 };
 
 export default function Segmented<T extends string | number>({
@@ -13,6 +15,7 @@ export default function Segmented<T extends string | number>({
   value,
   onChange,
   disabled = false,
+  formatOption = String,
 }: SegmentedProps<T>) {
   return (
     <div role="group" aria-label={label}>
@@ -44,7 +47,7 @@ export default function Segmented<T extends string | number>({
                 opacity: disabled ? 0.5 : 1,
               }}
             >
-              {option}
+              {formatOption(option)}
             </button>
           );
         })}

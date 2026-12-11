@@ -2,6 +2,8 @@ import { LobbyClientError } from 'boardgame.io/client';
 import { GAME_NAME, GAME_SERVER_URL, lobbyClient } from '@/lib/lobbyClient';
 import { hostTokenInit } from '@/lib/getHostToken';
 import type { MatchCredentials } from '@/lib/matchCredentials';
+import type { GameSetupData } from '@/game/core/setup';
+import { DEFAULT_PROJECT_CARD_SET, isProjectCardSet, type ProjectCardSet } from '@/game/core/projectCardSet';
 
 export type LobbyMatch = Awaited<ReturnType<typeof lobbyClient.getMatch>>;
 export type LobbyStatus = 'Waiting' | 'Full' | 'In Progress' | 'Finished' | 'Abandoned';
@@ -122,6 +124,12 @@ export function getLobbyStatus(match: LobbyMatch): LobbyStatus {
   return 'In Progress';
 }
 
+/** The deck a listed match deals, read the same way setup() reads it. */
+export function getMatchProjectCardSet(match: Pick<LobbyMatch, 'setupData'>): ProjectCardSet {
+  const requested = (match.setupData as GameSetupData | undefined)?.projectCardSet;
+  return isProjectCardSet(requested) ? requested : DEFAULT_PROJECT_CARD_SET;
+}
+
 export function toVisibleMatch(match: LobbyMatch): VisibleMatch | null {
   const status = getLobbyStatus(match);
   if (status === 'Finished' || status === 'Abandoned') {
@@ -150,9 +158,14 @@ export async function getMatch(matchID: string): Promise<LobbyMatch> {
   return lobbyClient.getMatch(GAME_NAME, matchID);
 }
 
-export async function createRoom(playerName: string, numPlayers: number): Promise<MatchCredentials> {
+export async function createRoom(
+  playerName: string,
+  numPlayers: number,
+  projectCardSet: ProjectCardSet,
+): Promise<MatchCredentials> {
+  const setupData: GameSetupData = { projectCardSet };
   // A member host token (none until sign-in exists) makes the match member-hosted.
-  const { matchID } = await lobbyClient.createMatch(GAME_NAME, { numPlayers }, await hostTokenInit());
+  const { matchID } = await lobbyClient.createMatch(GAME_NAME, { numPlayers, setupData }, await hostTokenInit());
   try {
     return await joinRoom(matchID, playerName, '0');
   } catch (error) {

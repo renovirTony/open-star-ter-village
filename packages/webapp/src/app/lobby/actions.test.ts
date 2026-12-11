@@ -1,4 +1,4 @@
-import { getLobbyStatus, toVisibleMatch, type LobbyMatch } from './actions';
+import { getLobbyStatus, getMatchProjectCardSet, toVisibleMatch, type LobbyMatch } from './actions';
 
 type LobbyPlayer = LobbyMatch['players'][number];
 
@@ -42,5 +42,16 @@ describe('getLobbyStatus / toVisibleMatch (#420 abandoned-match lobby filter)', 
     });
     expect(getLobbyStatus(match)).toBe('Finished');
     expect(toVisibleMatch(match)).toBeNull();
+  });
+});
+
+describe('getMatchProjectCardSet', () => {
+  it.each([
+    [undefined, 'v1'],
+    [{}, 'v1'],
+    [{ projectCardSet: 'v2' }, 'v2'],
+    [{ projectCardSet: 'bogus' }, 'v1'],
+  ])('setupData %j → %s', (setupData, expected) => {
+    expect(getMatchProjectCardSet(makeMatch([{ name: 'Alice' }], { setupData }))).toBe(expected);
   });
 });
