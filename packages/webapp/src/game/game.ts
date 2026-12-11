@@ -2,6 +2,7 @@ import { Game } from 'boardgame.io';
 import { TurnOrder } from 'boardgame.io/core';
 import { GameState } from './store/store';
 import { setup, GameSetupData } from './core/setup';
+import { PROJECT_CARD_SETS, isProjectCardSet } from './core/projectCardSet';
 import { playerView } from './core/playerView';
 import { action } from './core/stage/action/action';
 import { playEventCard } from './core/handler/playEventCard';
@@ -35,10 +36,16 @@ export const OpenStarTerVillage: Game<GameState, Record<string, unknown>, GameSe
   maxPlayers: 4,
   // boardgame.io checks min/maxPlayers only on /create; this also covers playAgain
   // and socket sync, which passes a client's raw (possibly fractional) numPlayers.
-  validateSetupData: (_setupData, numPlayers) =>
-    Number.isInteger(numPlayers) && numPlayers >= 2 && numPlayers <= 4
-      ? undefined
-      : 'numPlayers must be 2 to 4',
+  validateSetupData: (setupData, numPlayers) => {
+    if (!(Number.isInteger(numPlayers) && numPlayers >= 2 && numPlayers <= 4)) {
+      return 'numPlayers must be 2 to 4';
+    }
+    const projectCardSet = setupData?.projectCardSet;
+    if (projectCardSet !== undefined && !isProjectCardSet(projectCardSet)) {
+      return `projectCardSet must be one of ${PROJECT_CARD_SETS.join(', ')}`;
+    }
+    return undefined;
+  },
   setup: setup,
   /**
    * One self-restarting phase per round. CUSTOM_FROM reads G.playOrder only

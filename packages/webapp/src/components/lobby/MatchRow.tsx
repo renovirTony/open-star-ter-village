@@ -1,5 +1,7 @@
 import { StickerButton } from '@/components/design';
-import type { LobbyStatus, VisibleMatch } from '@/app/lobby/actions';
+import { getMatchProjectCardSet, type LobbyStatus, type VisibleMatch } from '@/app/lobby/actions';
+import { DEFAULT_PROJECT_CARD_SET } from '@/game/core/projectCardSet';
+import { PROJECT_CARD_SET_LABELS } from './projectCardSetLabel';
 
 export type MatchRowAction = 'return' | 'spectate' | 'join';
 
@@ -40,6 +42,7 @@ export default function MatchRow({
   onOpen: () => void;
 }) {
   const action = getMatchRowAction(status, hasSeat);
+  const projectCardSet = getMatchProjectCardSet(match);
   return (
     <div
       data-testid={`match-row-${match.matchID}`}
@@ -70,6 +73,10 @@ export default function MatchRow({
         </div>
         <div style={{ fontSize: 11, color: 'var(--ink-mute)', marginTop: 2 }}>
           {formatDate(match.createdAt)} · {status}
+          {/* Only a non-default deck is called out, so ordinary rooms look as before. */}
+          {projectCardSet !== DEFAULT_PROJECT_CARD_SET && (
+            <span data-testid="match-project-card-set"> · 專案卡：{PROJECT_CARD_SET_LABELS[projectCardSet]}</span>
+          )}
         </div>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>

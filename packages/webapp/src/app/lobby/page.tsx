@@ -14,6 +14,8 @@ import { useLobbyUpdates } from '@/lib/useLobbyUpdates';
 import { useSnackbar } from '@/lib/useSnackbar';
 import { PLAYER_NAME_STORAGE_KEY, isValidPlayerName } from '@/lib/playerName';
 import GameIntentTracker from '@/components/GameIntentTracker';
+import { PROJECT_CARD_SET_LABELS } from '@/components/lobby/projectCardSetLabel';
+import { DEFAULT_PROJECT_CARD_SET, PROJECT_CARD_SETS, type ProjectCardSet } from '@/game/core/projectCardSet';
 import {
   createRoom,
   getLobbyErrorMessage,
@@ -68,6 +70,7 @@ export default function LobbyPage() {
   const router = useRouter();
   const [playerName, setPlayerName] = React.useState('');
   const [numPlayers, setNumPlayers] = React.useState<number>(4);
+  const [projectCardSet, setProjectCardSet] = React.useState<ProjectCardSet>(DEFAULT_PROJECT_CARD_SET);
   const [matches, setMatches] = React.useState<VisibleMatch[]>([]);
   const [mySeatMatchIDs, setMySeatMatchIDs] = React.useState<Record<string, boolean>>({});
   const [loadError, setLoadError] = React.useState(false);
@@ -153,7 +156,7 @@ export default function LobbyPage() {
     setIsCreating(true);
 
     try {
-      const credentials = await createRoom(trimmedPlayerName, numPlayers);
+      const credentials = await createRoom(trimmedPlayerName, numPlayers, projectCardSet);
       saveCredentials(credentials);
       router.push(`/game/${credentials.matchID}`);
     } catch (error) {
@@ -227,6 +230,14 @@ export default function LobbyPage() {
                 options={PLAYER_COUNT_OPTIONS}
                 value={numPlayers as (typeof PLAYER_COUNT_OPTIONS)[number]}
                 onChange={(count) => setNumPlayers(count)}
+                disabled={isCreating}
+              />
+              <Segmented
+                label="專案卡 · Project cards"
+                options={PROJECT_CARD_SETS}
+                value={projectCardSet}
+                onChange={setProjectCardSet}
+                formatOption={(set) => PROJECT_CARD_SET_LABELS[set]}
                 disabled={isCreating}
               />
             </div>

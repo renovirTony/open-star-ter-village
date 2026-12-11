@@ -1,5 +1,6 @@
 import { Ctx, DefaultPluginAPIs } from 'boardgame.io';
-import rawProjectCards from '../data/card/projects.json';
+import rawProjectCardsV1 from '../data/card/projects.json';
+import rawProjectCardsV2 from '../data/card/projects-v2.json';
 import rawJobCards from '../data/card/jobs.json';
 import rawEventCards from '../data/card/events.json';
 import { EventCard, JobCard, ProjectCard } from '../card';
@@ -12,6 +13,7 @@ import { RuleMutator, RuleSelector } from '../store/slice/rule';
 import { reservoirSampling } from '../utils';
 import { ProjectBoardMutator } from '../store/slice/projectBoard';
 import { SLASH_EVENT_FUNCTION_NAME, SLASH_WILD_EVENT_DESCRIPTION } from './slashWildJob';
+import { DEFAULT_PROJECT_CARD_SET, ProjectCardSet, isProjectCardSet } from './projectCardSet';
 
 type SetupFn<G extends any = any,
   PluginAPIs extends Record<string, unknown> = Record<string, unknown>,
@@ -26,11 +28,18 @@ const getUuid = (randomFn: () => number = Math.random ) => {
 
 interface RawProjectCard {
   name: string;
-  type: string;
+  type?: string;
   difficulty: number;
   description: string;
   requirements: Record<string, number>;
 }
+
+// JSON imports infer each card's missing jobs as `undefined` keys, which the
+// requirements record type rejects, so the data is cast as the original deck was.
+const RAW_PROJECT_CARDS: Record<ProjectCardSet, RawProjectCard[]> = {
+  v1: rawProjectCardsV1 as unknown as RawProjectCard[],
+  v2: rawProjectCardsV2 as unknown as RawProjectCard[],
+};
 
 interface RawJobCard {
   name: string;
@@ -45,6 +54,8 @@ export interface GameSetupData {
    * 'counterclockwise' rotates; missing or any other value means 'none'.
    */
   starterRotation?: StarterRotation;
+  /** Project-card deck to deal; missing or unrecognized means the default (v1). */
+  projectCardSet?: ProjectCardSet;
 }
 
 export const setup: SetupFn<GameState> = ({ ctx, random }, setupData?: GameSetupData) => {
@@ -66,7 +77,9 @@ export const setup: SetupFn<GameState> = ({ ctx, random }, setupData?: GameSetup
     }));
   };
 
-  const projectCards = mapToProjectCards(rawProjectCards as unknown as RawProjectCard[]);
+  const requestedCardSet = setupData?.projectCardSet;
+  const projectCardSet = isProjectCardSet(requestedCardSet) ? requestedCardSet : DEFAULT_PROJECT_CARD_SET;
+  const projectCards = mapToProjectCards(RAW_PROJECT_CARDS[projectCardSet]);
   const shuffledProjectCards = random.Shuffle(projectCards);
   DeckMutator.initialize(G.decks.projects, shuffledProjectCards);
 
