@@ -3,13 +3,14 @@ import rawProjectCardsV1 from '../data/card/projects.json';
 import rawProjectCardsV2 from '../data/card/projects-v2.json';
 import rawJobCards from '../data/card/jobs.json';
 import { OpenStarTerVillage } from '../game';
+import { RuleSelector } from '../store/slice/rule';
 import { GameSetupData, setup } from './setup';
 
 const NUM_PLAYERS = 2;
 
-const setupWith = (setupData?: GameSetupData) =>
+const setupWith = (setupData?: GameSetupData, numPlayers = NUM_PLAYERS) =>
   setup({
-    ctx: { numPlayers: NUM_PLAYERS, playOrder: ['0', '1'] } as Ctx,
+    ctx: { numPlayers, playOrder: Array.from({ length: numPlayers }, (_, seat) => String(seat)) } as Ctx,
     random: { Number: Math.random, Shuffle: <T,>(a: T[]) => a },
   } as never, setupData);
 
@@ -22,22 +23,33 @@ const dealtProjectNames = (setupData?: GameSetupData) => {
 
 const namesOf = (cards: { name: string }[]) => cards.map((card) => card.name).sort();
 
+/** 簡易版 plays 初階專案 (1-2★) only. */
+const entryNamesOf = (cards: { name: string; difficulty: number }[]) =>
+  namesOf(cards.filter((card) => card.difficulty <= 2));
+
 describe('project card set chosen at room creation', () => {
   it.each<[string, GameSetupData | undefined]>([
     ['no setupData', undefined],
     ['no projectCardSet', {}],
     ['v1', { projectCardSet: 'v1' }],
-  ])('%s deals the original deck', (_label, setupData) => {
-    expect(dealtProjectNames(setupData)).toEqual(namesOf(rawProjectCardsV1));
+  ])('%s deals the original entry projects', (_label, setupData) => {
+    expect(dealtProjectNames(setupData)).toEqual(entryNamesOf(rawProjectCardsV1));
   });
 
-  it('v2 deals the revised deck', () => {
-    expect(dealtProjectNames({ projectCardSet: 'v2' })).toEqual(namesOf(rawProjectCardsV2));
+  it('v2 deals the revised entry projects', () => {
+    expect(dealtProjectNames({ projectCardSet: 'v2' })).toEqual(entryNamesOf(rawProjectCardsV2));
   });
 
   it('an unrecognized value falls back to the original deck', () => {
     const bogus = { projectCardSet: 'v3' } as unknown as GameSetupData;
-    expect(dealtProjectNames(bogus)).toEqual(namesOf(rawProjectCardsV1));
+    expect(dealtProjectNames(bogus)).toEqual(entryNamesOf(rawProjectCardsV1));
+  });
+
+  it.each([2, 3, 4])('has enough entry projects for every draw in a %i-player game', (numPlayers) => {
+    const G = setupWith(undefined, numPlayers);
+    // 發起專案 costs 2 AP, so 加班 cannot repeat it: one project, and one redraw, per turn.
+    const maxRedraws = numPlayers * RuleSelector.getTotalRounds(G.rules);
+    expect(G.decks.projects.drawPile.length).toBeGreaterThanOrEqual(maxRedraws);
   });
 });
 

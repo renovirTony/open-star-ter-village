@@ -41,6 +41,9 @@ const RAW_PROJECT_CARDS: Record<ProjectCardSet, RawProjectCard[]> = {
   v2: rawProjectCardsV2 as unknown as RawProjectCard[],
 };
 
+/** 初階專案 are 1-2★; the rulebook keeps 進階專案 (3-4★) out of Simplified Mode. */
+const MAX_ENTRY_PROJECT_DIFFICULTY = 2;
+
 interface RawJobCard {
   name: string;
   number_of_cards: number;
@@ -79,7 +82,11 @@ export const setup: SetupFn<GameState> = ({ ctx, random }, setupData?: GameSetup
 
   const requestedCardSet = setupData?.projectCardSet;
   const projectCardSet = isProjectCardSet(requestedCardSet) ? requestedCardSet : DEFAULT_PROJECT_CARD_SET;
-  const projectCards = mapToProjectCards(RAW_PROJECT_CARDS[projectCardSet]);
+  const rawProjectCards = RAW_PROJECT_CARDS[projectCardSet];
+  const playableProjectCards = RuleSelector.isStandardRule(G.rules)
+    ? rawProjectCards
+    : rawProjectCards.filter((card) => card.difficulty <= MAX_ENTRY_PROJECT_DIFFICULTY);
+  const projectCards = mapToProjectCards(playableProjectCards);
   const shuffledProjectCards = random.Shuffle(projectCards);
   DeckMutator.initialize(G.decks.projects, shuffledProjectCards);
 
