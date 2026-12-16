@@ -38,6 +38,8 @@ the authoritative broadcast.
 | `removeAndRefillJobs` | job slots, rules, score board | discards to and draws from `G.decks.jobs` | hidden | `false` |
 | `discardExcessJobCards` (四大自由) | job slots | discards to `G.decks.jobs` | hidden | `false` |
 | `endActionTurn` | `events.endTurn()` or `G.table.actionPhaseDone` | its visible result is the server-side turn end: `refill` draws from `G.decks.projects`, settlement, next event draw from `G.decks.events` | hidden | `false` |
+| `growTree` (Standard) | own player, tree, project board | an ability can refill from `G.decks.jobs` or reveal the next event | hidden | `false` |
+| `resolveStandardChoice` (Standard) | pending choice, own player, project board | a choice can draw from `G.decks.projects`, `G.decks.advanced` or `G.decks.jobs` | hidden | `false` |
 | `contributeOwnedProjects` | own player (action tokens), project board, rules | none (validator accepts `ClientGameState`) | **public** | predicted |
 | `contributeJoinedProjects` | own player (action tokens), project board, rules | none (validator accepts `ClientGameState`) | **public** | predicted |
 

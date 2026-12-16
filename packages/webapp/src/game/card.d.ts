@@ -2,7 +2,8 @@ export type ProjectName = string;
 export type ProjectCard = {
   id: string;
   name: ProjectName;
-  type: string;
+  /** Absent on v2 cards: the 2026 revision drops project types. */
+  type?: string;
   difficulty: number;
   description: string;
   requirements: Record<JobName, number>;

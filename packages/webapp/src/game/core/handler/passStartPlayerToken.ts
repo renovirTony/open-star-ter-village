@@ -2,7 +2,8 @@ import { GameHookHandler } from "../type";
 
 /**
  * Optionally rotates the starting player by shifting G.playOrder, in the
- * direction given by G.starterRotation ('none' leaves the order untouched).
+ * direction the room chose ('none' leaves the order untouched). Standard rooms
+ * keep that choice in their own options.
  *
  * boardgame.io's ctx object is read-only inside hook functions — any mutation
  * to ctx (e.g. ctx.playOrder = ...) is silently discarded because the
@@ -17,7 +18,7 @@ import { GameHookHandler } from "../type";
  * this runs and the next round phase adopts G.playOrder (rotated or not).
  */
 export const passStartPlayerToken: GameHookHandler = ({ G }) => {
-  const rotation = G.starterRotation ?? 'none';
+  const rotation = (G.standard ? G.standard.options?.starterRotation : G.starterRotation) ?? 'none';
   if (rotation === 'counterclockwise') {
     G.playOrder = G.playOrder.slice(-1).concat(G.playOrder.slice(0, -1));
   } else if (rotation === 'clockwise') {

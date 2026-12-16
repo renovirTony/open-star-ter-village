@@ -1,3 +1,6 @@
+import { standardEvent } from '@/game/standard/events';
+import { enqueue } from '@/game/standard/engine';
+import { ProjectSlotSelector } from '@/game/store/slice/projectSlot/projectSlot';
 import { ProjectBoardSelector } from '@/game/store/slice/projectBoard';
 import { ProjectSlotMutator } from '@/game/store/slice/projectSlot/projectSlot';
 import { GameMove } from '@/game/core/type';
@@ -15,7 +18,7 @@ export type Recruit = (
   options?: ActionExecutionOptions,
 ) => void;
 
-export const recruit: GameMove<Recruit> = ({ G, ctx, playerID }, jobCardId, projectSlotId, assignedJobName, options) => {
+export const recruit: GameMove<Recruit> = ({ G, ctx, playerID, random }, jobCardId, projectSlotId, assignedJobName, options) => {
   // Shared validation: same predicates the client preflight runs. Whether
   // assignedJobName may override the requirement is derived from
   // authoritative event state inside the validator.
@@ -28,7 +31,7 @@ export const recruit: GameMove<Recruit> = ({ G, ctx, playerID }, jobCardId, proj
   const jobCard = JobSlotsSelector.getJobCardById(G.table.jobSlots, jobCardId)!;
   const activeProject = ProjectBoardSelector.getBySlotId(G.table.projectBoard, projectSlotId)!;
   const assignment = resolveJobAssignment(
-    G, playerID, ctx.currentPlayer, jobCard, Object.keys(activeProject.card!.requirements), assignedJobName,
+    G, playerID, ctx.currentPlayer, jobCard, Object.keys(activeProject.card!.requirements), assignedJobName, 'recruit',
   );
   if (!assignment.valid) {
     throw new ActionValidationError(assignment);
@@ -50,8 +53,14 @@ export const recruit: GameMove<Recruit> = ({ G, ctx, playerID }, jobCardId, proj
   const initialContributionValue = RuleSelector.getAssignWorkerInitialContributionValue(G.rules, 'recruit');
   // 斜槓青年: the wild card (or a legacy override) records its contribution
   // under the player-chosen required position, never under its own name.
-  ProjectSlotMutator.assignWorker(activeProject, assignment.jobName, playerID, initialContributionValue);
+  const { jobName } = assignment;
+  ProjectSlotMutator.assignWorker(activeProject, jobName, playerID, G.standard ? Math.min(initialContributionValue, activeProject.card!.requirements[jobName] - ProjectSlotSelector.getJobContribution(activeProject, jobName)) : initialContributionValue);
 
   // Refill job card (counts real cards only; the wild card is not a market slot)
-  refillJobSlots(G);
+  refillJobSlots(G, random);
+  if (standardEvent(G, 'extra_recruit') && !G.standard!.extraRecruitUsed?.[playerID]) {
+    G.standard!.extraRecruitUsed ??= {};
+    G.standard!.extraRecruitUsed[playerID] = true;
+    enqueue(G, 'extraRecruit', playerID);
+  }
 };

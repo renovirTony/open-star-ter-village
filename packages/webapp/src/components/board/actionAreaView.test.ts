@@ -20,6 +20,13 @@ describe('getActionAreaView', () => {
     expect(getActionAreaView(playerID, '2', during(true))).toBe('waiting');
   });
 
+  it('gives nobody the action bar while a Standard choice is open', () => {
+    const choosing = { discardPending: false, gameOver: false, choicePending: true };
+    expect(getActionAreaView('2', '2', choosing)).toBe('waiting');
+    expect(getActionAreaView('0', '2', choosing)).toBe('waiting');
+    expect(getActionAreaView('2', '2', { ...choosing, gameOver: true })).toBe('gameover');
+  });
+
   it.each([
     ['the current player', '2'],
     ['another player', '0'],

@@ -3,12 +3,16 @@ import type { Socket } from 'node:net';
 import type { Game } from 'boardgame.io';
 import { Origins, Server } from 'boardgame.io/server';
 import packageJson from '../../package.json';
+import { ADD_BOT_PATH, REMOVE_BOT_PATH, addBotHandler, removeBotHandler } from '../botSeats';
+import { socketPresence, startBotRunner } from '../botRunner';
+import { DEBUG_TELEMETRY_PATH, debugTelemetryHandler } from '../debugTelemetry';
 import { hostIdentityMiddleware } from './persistence/hostToken';
 import { createPersistence, type Persistence } from './persistence';
 import type { MemberStoreOptions } from './persistence/memberStore';
 import { shutdownGracefully } from './persistence/shutdown';
 import { registerLobbyUpdates } from './lobbyUpdates';
 import { createRematchRules, runsBehindFlyProxy } from './rematch';
+import { recordStandardSetupData } from './standardSetupData';
 
 export interface GameServerOptions {
   games: Game[];
@@ -18,6 +22,10 @@ export interface GameServerOptions {
   /** Test seam for store timings and fault injection. */
   storeOverrides?: Partial<MemberStoreOptions>;
   rematchHostGraceMs?: number;
+  /** Pause before each bot move, in milliseconds. */
+  botMoveDelayMs?: number;
+  /** Exposes Standard balance telemetry; for test deployments only. */
+  debugTelemetry?: boolean;
   callback?: () => void;
 }
 
@@ -37,7 +45,8 @@ export interface MatchPersistenceStatus {
 export async function startGameServer(options: GameServerOptions): Promise<RunningGameServer> {
   const env = options.env ?? process.env;
   const persistence = createPersistence(env, options.storeOverrides);
-  const gameName = options.games[0]?.name;
+  const [game] = options.games;
+  const gameName = game?.name;
 
   const server = Server({
     games: options.games,
@@ -57,6 +66,8 @@ export async function startGameServer(options: GameServerOptions): Promise<Runni
   // late: the lobby updates must wrap storage after the rules do, so closing
   // them restores the rules' createMatch wrapper rather than dropping it.
   let notifyLobby = () => {};
+
+  recordStandardSetupData(server.db);
 
   // boardgame.io's playAgain read-check-create-write is not atomic. The
   // rematch rules serialize playAgain (so concurrent players receive the same
@@ -87,10 +98,35 @@ export async function startGameServer(options: GameServerOptions): Promise<Runni
     };
   });
 
+  if (options.debugTelemetry) {
+    console.warn(`DEBUG_TELEMETRY is on: ${DEBUG_TELEMETRY_PATH} exposes balance telemetry. Use it only on test deployments, never on the live game server.`);
+    server.router.get(DEBUG_TELEMETRY_PATH, debugTelemetryHandler(server.db));
+  }
+
+  if (gameName) {
+    server.router.post(ADD_BOT_PATH, addBotHandler(server.db, gameName));
+    server.router.post(REMOVE_BOT_PATH, removeBotHandler(server.db, gameName));
+  }
+
   const servers = await server.run({ port: options.port, callback: options.callback });
   const closeConnections = closeConnectionsWhenIdle(servers.appServer);
   const address = servers.appServer.address();
   const port = typeof address === 'object' && address ? address.port : options.port;
+
+  const { store } = persistence;
+  const botRunner = game && startBotRunner({
+    db: {
+      // Bots only play while a human is connected, and connecting loads the
+      // match. Polling the loaded ones lets an idle database sleep.
+      listMatches: (opts) => (store ? store.listLoadedMatches(opts) : server.db.listMatches(opts)),
+      fetch: (matchID, opts) => server.db.fetch(matchID, opts),
+      wipe: (matchID) => server.db.wipe(matchID),
+    },
+    game,
+    serverURL: `http://localhost:${port}`,
+    moveDelayMs: options.botMoveDelayMs,
+    isPlayerConnected: socketPresence(server.transport),
+  });
 
   let stopping: Promise<boolean> | undefined;
   const matchQueues = () =>
@@ -103,6 +139,7 @@ export async function startGameServer(options: GameServerOptions): Promise<Runni
     stopping ??= shutdownGracefully({
       timeoutMs,
       stopAccepting: async () => {
+        botRunner?.stop();
         lobbyUpdates.close();
         const io = (server.app as unknown as { _io?: { close(callback?: () => void): void } })._io;
         const closed = new Promise<void>((resolve) => (io ? io.close(() => resolve()) : resolve()));

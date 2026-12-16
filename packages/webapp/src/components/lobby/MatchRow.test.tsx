@@ -8,12 +8,16 @@ import type { LobbyStatus, VisibleMatch } from '@/app/lobby/actions';
 
 const match = { matchID: 'room-1', createdAt: 1700000000000, updatedAt: 1700000000000 } as VisibleMatch['match'];
 
-const renderRow = (status: LobbyStatus, hasSeat: boolean, retrying = false) => {
+const renderRow = (
+  status: LobbyStatus,
+  hasSeat: boolean,
+  { retrying = false, rowMatch = match }: { retrying?: boolean; rowMatch?: VisibleMatch['match'] } = {},
+) => {
   const onJoin = jest.fn();
   const onOpen = jest.fn();
   const utils = render(
     <MatchRow
-      match={match}
+      match={rowMatch}
       seatsFilled={3}
       totalSeats={3}
       status={status}
@@ -68,8 +72,36 @@ describe('MatchRow actions', () => {
   });
 
   it.each(['Full', 'In Progress'] as const)('can retry a pending join for a %s room', (status) => {
-    const row = renderRow(status, false, true);
+    const row = renderRow(status, false, { retrying: true });
     fireEvent.click(row.getByRole('button', { name: /retry join/i }));
     expect(row.onJoin).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MatchRow ruleset', () => {
+  it('labels Standard rooms', () => {
+    const standardMatch = { ...match, setupData: { ruleset: 'tree-poc-v1' } } as VisibleMatch['match'];
+    const { getByTestId } = renderRow('Waiting', false, { rowMatch: standardMatch });
+    expect(getByTestId('match-ruleset').textContent).toContain('標準版');
+  });
+
+  it('leaves Simplified rooms unlabeled', () => {
+    expect(renderRow('Waiting', false).queryByTestId('match-ruleset')).toBeNull();
+  });
+});
+
+describe('MatchRow project card set', () => {
+  it('labels rooms that deal the v2 deck', () => {
+    const v2Match = { ...match, setupData: { projectCardSet: 'v2' } } as VisibleMatch['match'];
+    const { getByTestId } = renderRow('Waiting', false, { rowMatch: v2Match });
+    expect(getByTestId('match-project-card-set').textContent).toContain('新版');
+  });
+
+  it.each([
+    ['no setupData', match],
+    ['v1', { ...match, setupData: { projectCardSet: 'v1' } } as VisibleMatch['match']],
+  ])('leaves %s rooms unlabeled', (_label, rowMatch) => {
+    const { queryByTestId } = renderRow('Waiting', false, { rowMatch });
+    expect(queryByTestId('match-project-card-set')).toBeNull();
   });
 });

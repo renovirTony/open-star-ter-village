@@ -42,6 +42,8 @@ async function serve() {
     games: [game],
     port: env.port,
     origins: env.gameServerOrigins,
+    botMoveDelayMs: env.botMoveDelayMs,
+    debugTelemetry: env.debugTelemetry,
     callback: () => console.log(`Main server running on port ${env.port}...`),
   });
   console.log(`Match persistence: ${running.persistence.status()}`);

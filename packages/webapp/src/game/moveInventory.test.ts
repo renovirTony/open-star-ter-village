@@ -17,6 +17,7 @@ import type { Ctx, State } from 'boardgame.io';
 import { CreateGameReducer, InitializeGame } from 'boardgame.io/internal';
 import { OpenStarTerVillage } from './game';
 import { action } from './core/stage/action/action';
+import { standardChoice } from './standard/choiceStage';
 import { playerView } from './core/playerView';
 import { refill } from './core/handler/refill';
 import { playEventCard } from './core/handler/playEventCard';
@@ -31,11 +32,13 @@ export const MOVE_INVENTORY: Record<string, { kind: 'public' | 'hidden'; reads: 
   removeAndRefillJobs: { kind: 'hidden', reads: 'discards to and draws from G.decks.jobs' },
   discardExcessJobCards: { kind: 'hidden', reads: 'discards to G.decks.jobs' },
   endActionTurn: { kind: 'hidden', reads: 'its result is the server-side turn end: refill from G.decks.projects, settle, event draw' },
+  growTree: { kind: 'hidden', reads: 'Standard: an ability can refill the job slots from G.decks.jobs or reveal the next event' },
+  resolveStandardChoice: { kind: 'hidden', reads: 'Standard: a choice can draw from G.decks.projects, G.decks.advanced or G.decks.jobs' },
   contributeOwnedProjects: { kind: 'public', reads: "own player state, project board, rules" },
   contributeJoinedProjects: { kind: 'public', reads: "own player state, project board, rules" },
 };
 
-const moves = action.moves as Record<string, { client?: boolean; move: unknown }>;
+const moves = { ...action.moves, ...standardChoice.moves } as Record<string, { client?: boolean; move: unknown }>;
 const makeMove = (type: string, args: unknown[], playerID = '0') =>
   ({ type: 'MAKE_MOVE', payload: { type, args, playerID } }) as never;
 const view = (state: State, playerID: string) =>

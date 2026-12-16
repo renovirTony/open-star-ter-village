@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { StickerButton } from '@/components/design';
-import type { LobbyStatus, VisibleMatch } from '@/app/lobby/actions';
+import { type LobbyStatus, type VisibleMatch } from '@/app/lobby/actions';
+import { DEFAULT_ROOM_RULES, PROJECT_CARD_SET_LABELS, RULESET_LABELS, getMatchRules } from './roomRules';
 
 export type MatchRowAction = 'return' | 'spectate' | 'join';
 
@@ -47,6 +48,7 @@ export default function MatchRow({
 }) {
   const action = getMatchRowAction(status, hasSeat, retrying);
   const joinLabel = retrying ? '重試加入 · Retry join' : '加入 · Join';
+  const { ruleset, projectCardSet } = getMatchRules(match);
   return (
     <div
       data-testid={`match-row-${match.matchID}`}
@@ -77,6 +79,13 @@ export default function MatchRow({
         </div>
         <div style={{ fontSize: 11, color: 'var(--ink-mute)', marginTop: 2 }}>
           {formatDate(match.createdAt)} · {status}
+          {/* Only non-default rules are called out, so ordinary rooms look as before. */}
+          {ruleset !== DEFAULT_ROOM_RULES.ruleset && (
+            <span data-testid="match-ruleset"> · {RULESET_LABELS[ruleset]}</span>
+          )}
+          {projectCardSet !== DEFAULT_ROOM_RULES.projectCardSet && (
+            <span data-testid="match-project-card-set"> · 專案卡：{PROJECT_CARD_SET_LABELS[projectCardSet]}</span>
+          )}
         </div>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>

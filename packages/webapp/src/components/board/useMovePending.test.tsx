@@ -18,7 +18,7 @@ const makeContext = (moves: GameContext['moves'], G: object = {}, ctx: object = 
 describe('pending visual for hidden-info moves (DB-C5-H)', () => {
   it('lists exactly the client: false moves', () => {
     expect(Array.from(SERVER_ONLY_MOVES).sort()).toEqual(
-      ['createProject', 'discardExcessJobCards', 'endActionTurn', 'recruit', 'removeAndRefillJobs'],
+      ['createProject', 'discardExcessJobCards', 'endActionTurn', 'growTree', 'recruit', 'removeAndRefillJobs', 'resolveStandardChoice'],
     );
   });
 

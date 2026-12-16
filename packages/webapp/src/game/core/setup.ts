@@ -1,5 +1,10 @@
+import { STANDARD_EVENTS } from '@/game/standard/events';
+import { roomSetupError, Ruleset, StandardExperiments, DEFAULT_EXPERIMENTS } from '../standard/config';
+import { standardState } from '../standard/state';
+import { normalizeStandardOptions, StandardOptions } from '../standard/options';
 import { Ctx, DefaultPluginAPIs } from 'boardgame.io';
-import rawProjectCards from '../data/card/projects.json';
+import rawProjectCardsV1 from '../data/card/projects.json';
+import rawProjectCardsV2 from '../data/card/projects-v2.json';
 import rawJobCards from '../data/card/jobs.json';
 import rawEventCards from '../data/card/events.json';
 import { EventCard, JobCard, ProjectCard } from '../card';
@@ -12,6 +17,7 @@ import { RuleMutator, RuleSelector } from '../store/slice/rule';
 import { reservoirSampling } from '../utils';
 import { ProjectBoardMutator } from '../store/slice/projectBoard';
 import { SLASH_EVENT_FUNCTION_NAME, SLASH_WILD_EVENT_DESCRIPTION } from './slashWildJob';
+import { DEFAULT_PROJECT_CARD_SET, ProjectCardSet, isProjectCardSet } from './projectCardSet';
 
 type SetupFn<G extends any = any,
   PluginAPIs extends Record<string, unknown> = Record<string, unknown>,
@@ -26,11 +32,21 @@ const getUuid = (randomFn: () => number = Math.random ) => {
 
 interface RawProjectCard {
   name: string;
-  type: string;
+  type?: string;
   difficulty: number;
   description: string;
   requirements: Record<string, number>;
 }
+
+// JSON imports infer each card's missing jobs as `undefined` keys, which the
+// requirements record type rejects, so the data is cast as the original deck was.
+const RAW_PROJECT_CARDS: Record<ProjectCardSet, RawProjectCard[]> = {
+  v1: rawProjectCardsV1 as unknown as RawProjectCard[],
+  v2: rawProjectCardsV2 as unknown as RawProjectCard[],
+};
+
+/** 初階專案 are 1-2★; the rulebook keeps 進階專案 (3-4★) out of Simplified Mode. */
+const MAX_ENTRY_PROJECT_DIFFICULTY = 2;
 
 interface RawJobCard {
   name: string;
@@ -38,6 +54,9 @@ interface RawJobCard {
 }
 
 export interface GameSetupData {
+  ruleset?: Ruleset;
+  experiments?: StandardExperiments;
+  standardOptions?: StandardOptions;
   /** Forces a specific event card to appear first in the event deck (for demos/tests). */
   forcedFirstEvent?: string;
   /**
@@ -45,18 +64,40 @@ export interface GameSetupData {
    * 'counterclockwise' rotates; missing or any other value means 'none'.
    */
   starterRotation?: StarterRotation;
+  /** Project-card deck to deal; missing or unrecognized means the default (v1). */
+  projectCardSet?: ProjectCardSet;
 }
 
 export const setup: SetupFn<GameState> = ({ ctx, random }, setupData?: GameSetupData) => {
+  if (setupData !== undefined) {
+    const error = roomSetupError(setupData, ctx.numPlayers);
+    if (error) throw new Error(error);
+  }
   // get default game state
   const G = GameStore.initialState();
-  // New games use the 斜槓青年 per-turn wild job card. Games created before this
-  // marker existed stay on the legacy entitlement semantics (see Rule.slashWildJobCard).
-  RuleMutator.enableSlashWildJobCard(G.rules);
+  if (setupData?.ruleset === 'tree-poc-v1') {
+    G.standard = standardState();
+    G.standard.options = normalizeStandardOptions(setupData.standardOptions);
+    G.standard.completedComplexity = 0;
+    G.standard.experiments = {...(setupData?.experiments ?? DEFAULT_EXPERIMENTS)};
+    G.rules.type = 'standard';
+    G.rules.table.maxJobSlots = 6;
+    G.rules.table.maxProjectSlots = 6;
+    G.rules.player.maxActionTokens = 3;
+    G.rules.action.recruit.initialContributionValue = 1;
+    G.rules.action.contributeOwnedProjects.maxContributionValue = 3;
+    G.rules.action.contributeJoinedProjects.maxContributionValue = 4;
+  } else {
+    // New Simplified games use the 斜槓青年 per-turn wild job card. Games created
+    // before this marker existed stay on the legacy entitlement semantics (see
+    // Rule.slashWildJobCard), and so does Standard, whose engine and bots use them.
+    RuleMutator.enableSlashWildJobCard(G.rules);
+  }
 
   // Set event card count based on player count (Simplified Mode rulebook):
   // 2 players → 6 cards, 3 players → 5 cards, 4+ players → 4 cards
   RuleMutator.setNumNonEndGameEventCards(G.rules, ctx.numPlayers);
+  if (G.standard) G.rules.numNonEndGameEventCards += G.standard.options!.extraRounds;
 
   // add cards to decks
   const mapToProjectCards = (rawProjectCards: RawProjectCard[]): ProjectCard[] => {
@@ -66,9 +107,14 @@ export const setup: SetupFn<GameState> = ({ ctx, random }, setupData?: GameSetup
     }));
   };
 
-  const projectCards = mapToProjectCards(rawProjectCards as unknown as RawProjectCard[]);
+  const requestedCardSet = setupData?.projectCardSet;
+  const projectCardSet = isProjectCardSet(requestedCardSet) ? requestedCardSet : DEFAULT_PROJECT_CARD_SET;
+  const projectCards = mapToProjectCards(RAW_PROJECT_CARDS[projectCardSet]);
   const shuffledProjectCards = random.Shuffle(projectCards);
-  DeckMutator.initialize(G.decks.projects, shuffledProjectCards);
+  // 3-4 star projects are Standard only. They are taken out after the shuffle so
+  // a seed deals the same order in both rulesets.
+  DeckMutator.initialize(G.decks.projects, shuffledProjectCards.filter(c => c.difficulty <= MAX_ENTRY_PROJECT_DIFFICULTY));
+  if (G.standard) G.decks.advanced = { drawPile: shuffledProjectCards.filter(c => c.difficulty > MAX_ENTRY_PROJECT_DIFFICULTY), discardPile: [] };
 
   const mapToJobCards = (rawJobCards: RawJobCard[]): JobCard[] => {
     const jobCards: JobCard[] = [];
@@ -92,9 +138,11 @@ export const setup: SetupFn<GameState> = ({ ctx, random }, setupData?: GameSetup
   const eventCards = rawEventCards.map(rawEventCard => ({
     id: getUuid(random.Number),
     ...rawEventCard,
-    // New games are marked for the wild job card, so 斜槓青年 must describe it.
-    ...(rawEventCard.function_name === SLASH_EVENT_FUNCTION_NAME && { description: SLASH_WILD_EVENT_DESCRIPTION }),
+    // Games marked for the wild job card need 斜槓青年 to describe it.
+    ...(RuleSelector.isSlashWildJobCardEnabled(G.rules) && rawEventCard.function_name === SLASH_EVENT_FUNCTION_NAME && { description: SLASH_WILD_EVENT_DESCRIPTION }),
   }) as unknown as EventCard);
+  if (G.standard) eventCards.push({ id: getUuid(random.Number), name: '數位政委', description: '場內每個專案的發起人，可選擇該專案上任一玩家的 1 個貢獻方塊前進 1 格，不可超過專案需求。', function_name: 'digital_minister', type: 'basic' } as EventCard);
+  if (G.standard) eventCards.push(...STANDARD_EVENTS.map(card => ({...card, id: getUuid(random.Number)})));
   // find end game event card
   // pick N random event cards based on rule and shuffle them
   // add end game event card to the end
@@ -107,7 +155,7 @@ export const setup: SetupFn<GameState> = ({ ctx, random }, setupData?: GameSetup
   }
   const endGameEventCard = lastRoundEventCards[0];
 
-  const basicEventCards = eventCards.filter(card => card.type === 'basic');
+  const basicEventCards = eventCards.filter(card => card.type === 'basic' || (G.standard && card.type === 'standard'));
   const nonEndGameEventCardCount = RuleSelector.getNonEndGameNumberOfEventCards(G.rules);
 
   // Support a demo/test mode: when the URL contains ?demo=<key>, force that

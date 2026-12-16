@@ -1,13 +1,16 @@
 /**
  * Shown to everyone who is not on turn. While the current player owes the
- * 四大自由 discard, the note says so instead of the generic "waiting" text.
+ * 四大自由 discard, the note says so instead of the generic "waiting" text. A
+ * viewer who owes a Standard choice is pointed to it instead.
  */
 export default function WaitingForPlayerAlert({
   playerName,
   pendingDiscard,
+  ownChoice = false,
 }: {
   playerName: string;
   pendingDiscard: boolean;
+  ownChoice?: boolean;
 }) {
   return (
     <div
@@ -41,6 +44,8 @@ export default function WaitingForPlayerAlert({
           </strong>{' '}
           <span className="en-cap">Waiting for {playerName} to discard 2 job cards (Four freedoms)</span>
         </span>
+      ) : ownChoice ? (
+        <>請先完成上方的選擇 · Answer the choice above to continue</>
       ) : (
         <>
           等待 {playerName} 行動中… Waiting for {playerName}…

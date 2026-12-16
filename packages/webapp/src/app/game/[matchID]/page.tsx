@@ -1,4 +1,6 @@
 'use client';
+import { experimentLabel } from '@/game/standard/config';
+import { standardOptionsLabel } from '@/game/standard/options';
 
 import React from 'react';
 import Link from 'next/link';
@@ -11,12 +13,16 @@ import { Modal, StickerButton } from '@/components/design';
 import LobbyNav from '@/components/lobby/LobbyNav';
 import Note from '@/components/lobby/Note';
 import SeatCard from '@/components/lobby/SeatCard';
+import { PROJECT_CARD_SET_LABELS, RULESET_LABELS, getMatchRules } from '@/components/lobby/roomRules';
 import Field from '@/components/lobby/Field';
 import { clearCredentials, loadCredentials, saveCredentials, type MatchCredentials } from '@/lib/matchCredentials';
 import { PLAYER_NAME_STORAGE_KEY, isValidPlayerName } from '@/lib/playerName';
 import { usePolling } from '@/lib/usePolling';
 import { useSnackbar } from '@/lib/useSnackbar';
+import { getBotStrategy } from '@/game/bots/seat';
+import { BOT_STRATEGIES } from '@/game/bots/strategies';
 import {
+  addBot,
   getFilledSeatCount,
   getPromotedCredentials,
   getLobbyErrorMessage,
@@ -24,15 +30,18 @@ import {
   hasHostStarted,
   hasPendingJoin,
   hasPlayerName,
+  isAbandonedMatch,
   isMatchNotFoundError,
   joinRoom,
   recoverSeat,
   leaveRoom,
+  removeBot,
   startRoom,
   type LobbyMatch,
 } from '@/app/lobby/actions';
 
 const MATCH_EXPIRED_MESSAGE = '房間不存在或已過期 · Match not found or expired';
+const BOT_STRATEGY_OPTIONS = Object.values(BOT_STRATEGIES).map(({ id, label }) => ({ id, label }));
 
 /** Full-screen non-dismissible notice: a player released their seat, ending the match (#420). */
 function MatchTerminatedOverlay() {
@@ -76,6 +85,7 @@ export default function GameRoomPage() {
   const [isLeaving, setIsLeaving] = React.useState(false);
   const [isStarting, setIsStarting] = React.useState(false);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [isUpdatingBots, setIsUpdatingBots] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [isExpired, setIsExpired] = React.useState(false);
   const { snackbar, showSnackbar, closeSnackbar } = useSnackbar();
@@ -170,10 +180,11 @@ export default function GameRoomPage() {
 
   const allSeatsFilled = match ? getFilledSeatCount(match) === match.players.length : false;
   const hasStarted = match ? hasHostStarted(match) : false;
-  const isAbandoned = match
-    ? match.players.every((player) => !player.name?.trim() || player.isConnected === false)
-    : false;
+  const isAbandoned = match ? isAbandonedMatch(match.players) : false;
   const isHost = credentials?.playerID === '0';
+  const rules = match && getMatchRules(match);
+  // The host seats bots before starting.
+  const canManageBots = isHost && Boolean(credentials) && !hasStarted;
   // A vacated seat in a started match means someone chose 離開座位 — the
   // game is terminated for everyone (#420). Detected from authoritative
   // lobby metadata (the socket does not push metadata changes mid-game).
@@ -183,7 +194,7 @@ export default function GameRoomPage() {
   // A completed match can have released seats. Keep mounting its final board
   // and result instead of treating a post-game departure as early termination.
   const shouldShowBoard = Boolean(match) && (allSeatsFilled || isFinished) && hasStarted && !isExpired;
-  const isMutating = isStarting || isLeaving || isRefreshing || sittingSeatID !== null;
+  const isMutating = isStarting || isLeaving || isRefreshing || isUpdatingBots || sittingSeatID !== null;
   // A seatless visitor — e.g. an observer who followed 繼續觀戰 here (#373) —
   // can sit in a seat left open before the game starts. The host seat stays
   // with whoever opened the room: until it is held the room may still be
@@ -335,6 +346,25 @@ export default function GameRoomPage() {
       </StickerButton>
     </Note>
   );
+  /** Runs a bot seat change, then moves focus to the control that replaced the clicked one. */
+  const updateBots = async (update: () => Promise<void>, failure: string, focusTestId: string) => {
+    setIsUpdatingBots(true);
+    try {
+      await update();
+      await pollMatch();
+      requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="${focusTestId}"]`)?.focus());
+    } catch (error) {
+      showSnackbar(getLobbyErrorMessage(error, failure), 'error');
+    } finally {
+      setIsUpdatingBots(false);
+    }
+  };
+
+  const handleAddBot = (seat: number, strategy: string) =>
+    void updateBots(() => addBot(matchID, credentials!, seat, strategy), 'Unable to add a bot.', `seat-${seat}-remove-bot`);
+
+  const handleRemoveBot = (seat: number) =>
+    void updateBots(() => removeBot(matchID, credentials!, seat), 'Unable to remove the bot.', `seat-${seat}-add-bot`);
 
   const handleRefreshNow = async () => {
     setIsRefreshing(true);
@@ -507,6 +537,17 @@ export default function GameRoomPage() {
               </StickerButton>
             </div>
 
+            {match && rules && (
+              <div data-testid="room-rules" style={{ marginTop: 12, fontSize: 13, color: 'var(--ink-soft)', lineHeight: 1.6 }}>
+                規則：{RULESET_LABELS[rules.ruleset]} · 專案卡：{PROJECT_CARD_SET_LABELS[rules.projectCardSet]}
+                {rules.ruleset === 'tree-poc-v1' && (
+                  <div style={{ fontSize: 12, color: 'var(--ink-mute)' }}>
+                    {standardOptionsLabel(match.setupData?.standardOptions)} · {experimentLabel(match.setupData?.experiments)}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
               {memberPanel}
               {credentials ? (
@@ -547,17 +588,26 @@ export default function GameRoomPage() {
             </div>
 
             <div className="grid-seats" style={{ marginTop: 24 }} data-testid="seat-grid">
-              {match?.players.map((player) => (
-                <SeatCard
-                  key={player.id}
-                  seatIndex={player.id}
-                  playerName={hasPlayerName(player) ? player.name : undefined}
-                  isHost={player.id === 0 && hasPlayerName(player)}
-                  isYou={credentials?.playerID === String(player.id)}
-                  onSit={canPickSeat && player.id !== 0 ? () => void handleSit(String(player.id)) : undefined}
-                  sitDisabled={isMutating || sessionUnavailable || !isValidPlayerName(seatName)}
-                />
-              ))}
+              {match?.players.map((player) => {
+                const botStrategy = getBotStrategy(player.data);
+                const seated = hasPlayerName(player);
+                return (
+                  <SeatCard
+                    key={player.id}
+                    seatIndex={player.id}
+                    playerName={seated ? player.name : undefined}
+                    isHost={player.id === 0 && seated}
+                    isYou={credentials?.playerID === String(player.id)}
+                    botLabel={botStrategy?.label}
+                    botStrategies={BOT_STRATEGY_OPTIONS}
+                    onAddBot={canManageBots && !seated && player.id !== 0 ? (strategy) => handleAddBot(player.id, strategy) : undefined}
+                    onRemoveBot={canManageBots && botStrategy ? () => handleRemoveBot(player.id) : undefined}
+                    busy={isMutating}
+                    onSit={canPickSeat && player.id !== 0 ? () => void handleSit(String(player.id)) : undefined}
+                    sitDisabled={isMutating || sessionUnavailable || !isValidPlayerName(seatName)}
+                  />
+                );
+              })}
             </div>
             <div style={{ marginTop: 10, fontSize: 12, color: 'var(--ink-mute)' }}>
               {match
@@ -593,6 +643,14 @@ export default function GameRoomPage() {
                 <span className="en-cap" style={{ marginLeft: 6 }}>
                   Host can start once every seat is filled.
                 </span>
+                {canManageBots && (
+                  <div style={{ marginTop: 4 }}>
+                    * 空位可加入電腦玩家，開始前可隨時移除。
+                    <span className="en-cap" style={{ marginLeft: 6 }}>
+                      Fill empty seats with bots; remove them any time before starting.
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
