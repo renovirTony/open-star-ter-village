@@ -4,12 +4,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { confirmButton, endTurnButton, dismissRoundStartOverlay, selectDevPerspective, type DevPerspective, openActionPanel } from './devTools';
 
 const setups = [
-  ['player1', '37hg6q', '6tgd3p'],  // Round 1: Alice starts 國民法官 with 公務人員.
+  ['player1', '37hg6q', '6tgd3p'],  // Round 1: Alice starts 國民法官 with 公務員.
   ['player2', 'edfu208', 'jv6e37o'], // Bob starts 公共政策網路參與平台 with 議題工作者.
   ['player3', 'i4pkf88', 'qm86c4o'], // Charlie starts 掃了再買 with 議題工作者.
   ['player1', '2ps857', 's2ujq4'],   // Round 2: Alice starts LibreOffice with 工程師.
-  ['player2', '2nqaroo', '68ec69g'], // Bob starts 資料申請小幫手 with 美術設計.
-  ['player3', 'ilrt64', 'b4d7a5'],   // Charlie starts 國家寶藏 with 文字工作者.
+  ['player2', '2nqaroo', '68ec69g'], // Bob starts 資料申請小幫手 with 視覺設計.
+  ['player3', 'ilrt64', 'b4d7a5'],   // Charlie starts 國家寶藏 with 文字編輯.
 ] as const satisfies readonly (readonly [DevPerspective, string, string])[];
 
 const panel = (page: Page) => page.getByTestId('context-action');

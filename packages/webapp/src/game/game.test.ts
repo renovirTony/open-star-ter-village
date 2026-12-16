@@ -231,14 +231,14 @@ const makeJobCard = (id: string, name: string): JobCard => ({ id, name });
 describe('JobSlotsSlice', () => {
   it('addJobCards adds cards', () => {
     const state = JobSlotsSlice.initialState();
-    JobSlotsMutator.addJobCards(state, [makeJobCard('1', '工程師'), makeJobCard('2', '美術設計')]);
+    JobSlotsMutator.addJobCards(state, [makeJobCard('1', '工程師'), makeJobCard('2', '視覺設計')]);
     expect(JobSlotsSelector.getNumFilledSlots(state)).toBe(2);
   });
 
   it('removeJobCard removes a specific card', () => {
     const state = JobSlotsSlice.initialState();
     const card = makeJobCard('1', '工程師');
-    JobSlotsMutator.addJobCards(state, [card, makeJobCard('2', '美術設計')]);
+    JobSlotsMutator.addJobCards(state, [card, makeJobCard('2', '視覺設計')]);
     JobSlotsMutator.removeJobCard(state, card);
     expect(JobSlotsSelector.getNumFilledSlots(state)).toBe(1);
     expect(JobSlotsSelector.getJobCardById(state, '1')).toBeUndefined();
@@ -246,7 +246,7 @@ describe('JobSlotsSlice', () => {
 
   it('removeJobCards removes multiple cards', () => {
     const state = JobSlotsSlice.initialState();
-    const cards = [makeJobCard('1', '工程師'), makeJobCard('2', '美術設計'), makeJobCard('3', '議題工作者')];
+    const cards = [makeJobCard('1', '工程師'), makeJobCard('2', '視覺設計'), makeJobCard('3', '議題工作者')];
     JobSlotsMutator.addJobCards(state, cards);
     JobSlotsMutator.removeJobCards(state, [cards[0], cards[2]]);
     expect(JobSlotsSelector.getNumFilledSlots(state)).toBe(1);
@@ -458,7 +458,7 @@ describe('eventCardHandlers - discard_and_refill_all_worker_slots', () => {
     const deckCards = Array.from({ length: 20 }, (_, i) => makeJobCard(`deck-${i}`, '工程師'));
     DeckMutator.initialize(ctx.G.decks.jobs, deckCards);
     // put 3 cards on the table
-    const tableCards = [makeJobCard('t1', '美術設計'), makeJobCard('t2', '議題工作者'), makeJobCard('t3', '工程師')];
+    const tableCards = [makeJobCard('t1', '視覺設計'), makeJobCard('t2', '議題工作者'), makeJobCard('t3', '工程師')];
     JobSlotsMutator.addJobCards(ctx.G.table.jobSlots, tableCards);
     expect(JobSlotsSelector.getNumFilledSlots(ctx.G.table.jobSlots)).toBe(3);
 
@@ -478,7 +478,7 @@ describe('四大自由 — add_two_worker_slots', () => {
     const ctx = makeContext();
     const deckCards = Array.from({ length: 10 }, (_, i) => makeJobCard(`deck-${i}`, '工程師'));
     DeckMutator.initialize(ctx.G.decks.jobs, deckCards);
-    const tableCards = [makeJobCard('t1', '美術設計'), makeJobCard('t2', '議題工作者')];
+    const tableCards = [makeJobCard('t1', '視覺設計'), makeJobCard('t2', '議題工作者')];
     JobSlotsMutator.addJobCards(ctx.G.table.jobSlots, tableCards);
     expect(JobSlotsSelector.getNumFilledSlots(ctx.G.table.jobSlots)).toBe(2);
 
@@ -492,7 +492,7 @@ describe('四大自由 — add_two_worker_slots', () => {
     const ctx = makeContext();
     const deckCards = Array.from({ length: 10 }, (_, i) => makeJobCard(`deck-${i}`, '工程師'));
     DeckMutator.initialize(ctx.G.decks.jobs, deckCards);
-    const tableCards = Array.from({ length: 8 }, (_, i) => makeJobCard(`t${i}`, '美術設計'));
+    const tableCards = Array.from({ length: 8 }, (_, i) => makeJobCard(`t${i}`, '視覺設計'));
     JobSlotsMutator.addJobCards(ctx.G.table.jobSlots, tableCards);
 
     // simulate start having already run
@@ -520,7 +520,7 @@ describe('加班 Overtime token — regular moves with { useOvertime }', () => {
     PlayersMutator.resetWorkerTokens(ctx.G.players, 'alice', 12);
     const jobCard = makeJobCard('j1', '工程師');
     JobSlotsMutator.addJobCards(ctx.G.table.jobSlots, [jobCard]);
-    DeckMutator.initialize(ctx.G.decks.jobs, [makeJobCard('d1', '美術設計')]);
+    DeckMutator.initialize(ctx.G.decks.jobs, [makeJobCard('d1', '視覺設計')]);
     return { ...ctx, playerID: 'alice', ctx: { currentPlayer: 'alice' } };
   };
 
