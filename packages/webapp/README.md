@@ -354,13 +354,14 @@ in Redux.
 - `MATCH_PERSISTENCE` is `member` or `off`. It defaults to `member` when
   `DATABASE_URL` is set and `off` otherwise; `off` opens no database
   connection.
-- `DATABASE_URL` is the PostgreSQL connection string for member-hosted match
-  state. Never commit it or print it.
+- `DATABASE_URL` is the shared PostgreSQL connection string for the web app's
+  member accounts and the game server's match state. Never commit or print it.
 - `MATCH_RESUME_WINDOW_HOURS` (default `24`) is how long an idle member match
   can be restored; older unfinished matches are marked abandoned (rows kept).
-- `GAME_SERVER_AUTH_SECRET` verifies member host tokens (HS256). It must be at
-  least 32 bytes (bytes, not characters) or the server refuses to start. Unset
-  means every match is guest-hosted.
+- `GAME_SERVER_AUTH_SECRET` signs and verifies member host tokens (HS256). Give
+  Next.js and the game server the same secret of at least 32 UTF-8 bytes. The
+  game server refuses to start with a shorter configured secret. Without the
+  secret, all matches are guest-hosted.
 
 ### Match persistence
 
@@ -375,7 +376,17 @@ member-hosted matches (`src/server/persistence/`):
 - `PersistentMaster` (a `Master` subclass, no library patch) attempts the
   write before broadcasting. A transient failure still publishes the move and
   the next update writes the latest state; a hard `_stateID` reject is never
-  published and the moving client gets an authoritative sync.
+  published and the moving client gets an authoritative sync. A gameplay move
+  waits for its write for at most 300 ms (a sleeping database must not stall
+  the table); if a write still pending then is later rejected as stale, every
+  client of the match is resynced to the state in PostgreSQL (retried with
+  backoff and on the match's next move until it succeeds; seats with open
+  sockets stay connected). While that resync waits for a waking database, a
+  move of the match is refused at most 300 ms after it arrives (moves queued
+  together share that window) instead of queueing behind
+  the reload. Updates queued behind a failed write get their
+  own attempt; an unchanged failed snapshot waits for the next update. Lobby
+  routes (join, leave, update player, play again) always wait for the write.
 - If a member match's final state still fails after the end-game write and
   its retry, `GET /games/:name/:matchID/persistence` returns
   `{ "endGameUnsaved": true }` until a background retry lands; the 遊戲結束
@@ -383,13 +394,100 @@ member-hosted matches (`src/server/persistence/`):
 - `/health` reports `persistence`: `on`, `off`, or `degraded` (database
   unreachable or writes failing while play continues from memory).
 - SIGTERM finishes queued moves and in-flight and pending writes, then exits;
-  `scripts/start-production.sh` forwards signals to both processes.
-- The host is identified only by a verified `Authorization: Bearer` host
-  token on create (audience `open-star-ter-village:game-server`); member
-  sign-in does not issue one yet, so the lobby sends none.
+  `scripts/start-production.sh` forwards signals to both processes. The
+  shutdown deadline is 4 s, so if a deploy stops the server while the
+  database sleeps (a connect can take up to 30 s), moves not yet written are
+  lost; the server logs "Shutdown finished with unsaved match state".
+- The Next.js member pool waits at most 3 s for a connection. While the
+  database wakes, member pages show their unavailable notice and work again
+  on the next request; the connect started meanwhile finishes in the
+  background.
+- When a signed-in member with a nickname creates a room, the lobby requests a
+  five-minute token from `/api/game-token` and sends it in `Authorization: Bearer`.
+  The game server verifies it before storing the match. If the browser cannot
+  get a token, it can still create a guest-hosted match.
 
 Integration tests against a real database run when `TEST_DATABASE_URL` points
-at a disposable PostgreSQL server; they are skipped otherwise.
+at a disposable PostgreSQL server. Set `E2E_REQUIRE_DB=1` to make Playwright
+fail if the database URL is missing. The Playwright member flow also requires
+`AUTH_TEST_LOGIN=1` and throwaway `AUTH_SECRET` and `GAME_SERVER_AUTH_SECRET`
+values. The host-token secret must be at least 32 UTF-8 bytes.
+
+### Member sign-in
+
+Next.js uses Auth.js on the Node runtime with 30-day PostgreSQL sessions.
+Each provider account has its own member record. First sign-in asks the player
+for a nickname and records their contact-list choice with the consent version
+and timestamp. The database keeps the provider's contact email in
+`users.contact_email` and leaves `users.email`, `name`, and `image` empty.
+
+- `AUTH_SECRET` protects Auth.js. Set a long random secret in Next.js.
+- `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` enable Google sign-in when both
+  values are set. Register `/api/auth/callback/google` on your web app's origin.
+- `AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET` enable GitHub sign-in when both
+  values are set. Register `/api/auth/callback/github` on your web app's origin.
+- `AUTH_URL` sets the canonical web app origin, such as `https://game.example.org`.
+  If you omit it behind a trusted proxy, set `AUTH_TRUST_HOST=true` and configure
+  the proxy to supply the correct host and protocol.
+- `AUTH_TEST_LOGIN=1` enables the test sign-in form and its POST endpoint in
+  development. Production builds return 404 at the endpoint regardless of
+  the flag. The route creates an Auth.js-compatible database session.
+- `CONTACT_OPT_IN_DEFAULT=true` starts the contact-list box checked. The
+  shipped default leaves it unchecked.
+- `PRIVACY_NOTICE_URL` is an optional public HTTP(S) URL for the onboarding
+  privacy notice. If it is unset, onboarding shows “Privacy notice pending”.
+
+### Member seat links
+
+A verified member joining a stored match gets a `match_seats` row. The join
+writes the game seat and account link in one transaction. On the game page, a
+guest can sign in and link the seat using its existing browser credential.
+Guest-hosted matches stay in memory. If a member's join response is lost, the
+browser replays the same join request. The server returns the seat credential
+only when the link row belongs to that member, records that join request, and
+holds the hash of the seat's current credential (`0004`; the credential itself
+is never stored there). The replay therefore also works after a game-server
+restart. A link made before `0004` is refused with 409; the player can recover
+it from the game page with the saved browser credential (seat link).
+The game page's "Recover seat" button (also shown once the game has started)
+and a retried "Play Again" send the pending request to
+`POST /games/:name/:id/recoverSeat`. That route only ever returns the seat the
+member's link proves, which can differ from the seat the request asked for (a
+rematch seats the next joiner in the host seat after a host decline). It never
+takes a new seat, because the lost request may never have committed (a network
+error or a 503). With no link it answers 404 `{"code":"NO_JOIN_TO_RECOVER"}`,
+the only answer that makes the browser drop the request; a link that does not
+match answers 409 `{"code":"MEMBER_SEATED"}`. A game server without the route
+(during a deploy) answers a bare 404, which the browser treats as "recovery
+unavailable" and keeps the request.
+The game page reads host storage status
+from the game server and warns when a signed-in player has created a
+memory-only room.
+
+The compiled `0003_match_seats` migration adds `matches_host_user_fk` with
+`NOT VALID`. PostgreSQL checks new or changed host IDs. The migration only
+validates older rows when every host ID has a matching user. To list legacy
+orphans, run this on the game database:
+
+```sql
+select match_id, host_user_id from matches m
+where not exists (select 1 from users u where u.id = m.host_user_id);
+```
+
+Review ownership of each orphan and preserve its snapshot. Once the query
+returns no rows, run `alter table matches validate constraint matches_host_user_fk;`.
+
+The game server applies migrations at startup. Next.js also applies them when
+it first connects. Both processes use the same transaction-scoped PostgreSQL
+advisory lock. With `MATCH_PERSISTENCE=off` or no `DATABASE_URL`, the lobby shows
+an availability notice, the Auth.js routes and `/api/game-token` return 503,
+and guests can still create and join rooms.
+
+Run `pnpm --filter @open-star-ter-village/webapp export-contacts` with
+`DATABASE_URL` set after migrations have run. It writes one CSV column,
+`contact_email`, with opted-in addresses to stdout. A cell that starts with
+`=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'` so spreadsheets
+keep it as text; still import the `contact_email` column as text.
 
 ## Coding Constraints
 

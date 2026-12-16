@@ -8,7 +8,11 @@ import type { LobbyStatus, VisibleMatch } from '@/app/lobby/actions';
 
 const match = { matchID: 'room-1', createdAt: 1700000000000, updatedAt: 1700000000000 } as VisibleMatch['match'];
 
-const renderRow = (status: LobbyStatus, hasSeat: boolean, rowMatch: VisibleMatch['match'] = match) => {
+const renderRow = (
+  status: LobbyStatus,
+  hasSeat: boolean,
+  { retrying = false, rowMatch = match }: { retrying?: boolean; rowMatch?: VisibleMatch['match'] } = {},
+) => {
   const onJoin = jest.fn();
   const onOpen = jest.fn();
   const utils = render(
@@ -18,6 +22,7 @@ const renderRow = (status: LobbyStatus, hasSeat: boolean, rowMatch: VisibleMatch
       totalSeats={3}
       status={status}
       hasSeat={hasSeat}
+      retrying={retrying}
       joining={false}
       busy={false}
       onJoin={onJoin}
@@ -65,12 +70,18 @@ describe('MatchRow actions', () => {
     const full = renderRow('Full', false);
     expect((full.getByTestId('match-join') as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it.each(['Full', 'In Progress'] as const)('can retry a pending join for a %s room', (status) => {
+    const row = renderRow(status, false, { retrying: true });
+    fireEvent.click(row.getByRole('button', { name: /retry join/i }));
+    expect(row.onJoin).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('MatchRow project card set', () => {
   it('labels rooms that deal the v2 deck', () => {
     const v2Match = { ...match, setupData: { projectCardSet: 'v2' } } as VisibleMatch['match'];
-    const { getByTestId } = renderRow('Waiting', false, v2Match);
+    const { getByTestId } = renderRow('Waiting', false, { rowMatch: v2Match });
     expect(getByTestId('match-project-card-set').textContent).toContain('新版');
   });
 
@@ -78,7 +89,7 @@ describe('MatchRow project card set', () => {
     ['no setupData', match],
     ['v1', { ...match, setupData: { projectCardSet: 'v1' } } as VisibleMatch['match']],
   ])('leaves %s rooms unlabeled', (_label, rowMatch) => {
-    const { queryByTestId } = renderRow('Waiting', false, rowMatch);
+    const { queryByTestId } = renderRow('Waiting', false, { rowMatch });
     expect(queryByTestId('match-project-card-set')).toBeNull();
   });
 });
