@@ -1,4 +1,5 @@
 import { SESSION_UNAVAILABLE_COPY, useGameMember } from '@/components/members/GameMemberContext';
+import StandardPanel from './board/StandardPanel';
 import { Client, BoardProps } from 'boardgame.io/react';
 import { SocketIO, Local } from 'boardgame.io/multiplayer'
 import game from '@/game';
@@ -29,7 +30,7 @@ import { getSelectedProjectSlots } from '@/lib/reducers/projectSlotSlice';
 import { getContributions } from '@/lib/reducers/contributionSlice';
 import { getTotalContributionValue } from '@/game/core/ContributionAction';
 import { JobSlotsSelector } from '@/game/store/slice/jobSlots';
-import { isLiveSlashWildJobCard, isSlashWildJobCard, requiresAssignedJobName } from '@/game/core/slashWildJob';
+import { needsAssignedJobName } from '@/game/core/stage/action/validate';
 import { RuleSelector } from '@/game/store/slice/rule';
 import { ProfessionPicker, getEligibleTargetJobNames } from './board/professionPicker';
 import { Modal, PLAYER_COLORS, StickerButton, Toast } from '@/components/design';
@@ -104,6 +105,7 @@ const Board = ({ gameContext: boardProps, completedProjects }: {
   const { G, playerID, ctx, matchData } = gameContext;
   const dispatch = useAppDispatch();
   const currentAction = useAppSelector(getCurrentAction);
+  const pendingChoice = G.standard?.choices[0];
   const gameover = ctx.gameover as { winners: string[] } | undefined;
   const roundStart = useRoundStartOverlay(gameContext.matchID, G.table.round, !!gameover, G.table.eventSlot !== null);
   const roundStartOverlay = (
@@ -118,6 +120,7 @@ const Board = ({ gameContext: boardProps, completedProjects }: {
   const actionAreaView = getActionAreaView(playerID, ctx.currentPlayer, {
     discardPending,
     gameOver: !!gameover,
+    choicePending: pendingChoice !== undefined,
   });
   const showDiscardPanel = actionAreaView === 'discard';
 
@@ -129,6 +132,8 @@ const Board = ({ gameContext: boardProps, completedProjects }: {
     if (hasEnded) dispatch(resetAction());
   }, [hasEnded, dispatch]);
   const isMobile = useIsMobile();
+  // Kept here because crossing the mobile breakpoint remounts the panel.
+  const [treeOpen, setTreeOpen] = React.useState(false);
   const startActive = actionAreaView === 'context' && currentAction === UserActionMoves.CreateProject;
   const start = useStartProject(gameContext, startActive);
   const startMountRef = React.useRef<HTMLDivElement>(null);
@@ -196,10 +201,12 @@ const Board = ({ gameContext: boardProps, completedProjects }: {
     if (currentAction !== UserActionMoves.Recruit) return undefined;
     if (playerID === null || !selectedJobCard || !slot.card) return undefined;
     if (!projectSelectionMap[slot.id]) return undefined;
-    const needsProfession = isSlashWildJobCard(selectedJobCard)
-      ? playerID === ctx.currentPlayer && isLiveSlashWildJobCard(G, ctx.currentPlayer, selectedJobCard)
-      : requiresAssignedJobName(G.rules, playerID, selectedJobCard, Object.keys(slot.card.requirements));
-    if (!needsProfession) return undefined;
+    const requirements = Object.keys(slot.card.requirements);
+    // An entitled Standard player may also move a matching card to another profession.
+    const mayRetarget = Boolean(G.standard) && RuleSelector.canIgnoreFirstWorkerRequirement(G.rules, playerID);
+    if (!mayRetarget && !needsAssignedJobName(G, playerID, ctx.currentPlayer, selectedJobCard, requirements, 'recruit')) {
+      return undefined;
+    }
     return {
       eligibleJobNames: getEligibleTargetJobNames(slot, playerID!),
       selectedJobName: assignedJobName,
@@ -237,7 +244,8 @@ const Board = ({ gameContext: boardProps, completedProjects }: {
       <GameOverNote onShowResults={() => setShowGameOver(true)} />
     ) : (
       <WaitingForPlayerAlert
-        playerName={getPlayerName(matchData, ctx.currentPlayer)}
+        playerName={getPlayerName(matchData, pendingChoice?.playerId ?? ctx.currentPlayer)}
+        ownChoice={playerID !== null && pendingChoice?.playerId === playerID}
         pendingDiscard={discardPending}
       />
     );
@@ -290,6 +298,7 @@ const Board = ({ gameContext: boardProps, completedProjects }: {
         <TurnStrip gameContext={gameContext} projectsRef={projectsRef} horizontal />
       </div>
       <main className="m-scroll" data-testid="mobile-scroll">
+        <StandardPanel gameContext={gameContext} treeOpen={treeOpen} onTreeToggle={setTreeOpen} />
         {!canAct && actionArea}
         {projectsSection}
         {!startActive && jobMarket}
@@ -327,6 +336,7 @@ const Board = ({ gameContext: boardProps, completedProjects }: {
       }}
     >
       <GameHeader gameContext={gameContext} />
+      <StandardPanel gameContext={gameContext} treeOpen={treeOpen} onTreeToggle={setTreeOpen} />
 
       <div
         className="board-upper"

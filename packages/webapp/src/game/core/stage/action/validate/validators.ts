@@ -1,3 +1,5 @@
+import { standardEvent, eventActionBlocked } from '@/game/standard/events';
+import { hasNode } from '@/game/standard/tree';
 import { PlayerID } from 'boardgame.io';
 import { RuleSelector } from '@/game/store/slice/rule';
 import { ActionSlotSelector } from '@/game/store/slice/actionSlot';
@@ -25,6 +27,8 @@ const validateSlotAndActionTokens = (
   actionName: ActionMoveName,
   opts?: SlotOptions,
 ): ValidationResult => {
+  if (G.standard && (G.standard.choices.length || G.standard.phase !== 'action' || G.table.actionPhaseDone)) return invalid('ACTION_UNAVAILABLE');
+  if (eventActionBlocked(G, actionName)) return invalid('ACTION_UNAVAILABLE');
   if (!RuleSelector.isActionSlotAvailable(G.rules, actionName)) {
     return invalid('ACTION_UNAVAILABLE');
   }
@@ -62,6 +66,8 @@ export type JobAssignment = {
  * requirements and spends the entitlement when played. An ordinary card must match.
  * Legacy games: a mismatched ordinary card is accepted through the entitlement
  * with an assignedJobName, and the first placement consumes it even when matching.
+ * Standard follows the legacy rules, plus two of its own: an entitled recruit may
+ * retarget a matching card, and the data-5 ability lets any card start a project.
  */
 export const resolveJobAssignment = (
   G: ValidatableState,
@@ -70,6 +76,7 @@ export const resolveJobAssignment = (
   jobCard: JobCard,
   requirementNames: string[],
   assignedJobName?: string,
+  move: 'createProject' | 'recruit' = 'createProject',
 ): JobAssignment | ValidationFailure => {
   if (isSlashWildJobCard(jobCard)) {
     if (playerID !== currentPlayer || !isLiveSlashWildJobCard(G, currentPlayer, jobCard)) {
@@ -86,11 +93,13 @@ export const resolveJobAssignment = (
 
   const entitled = !RuleSelector.isSlashWildJobCardEnabled(G.rules) &&
     RuleSelector.canIgnoreFirstWorkerRequirement(G.rules, playerID);
-  // Matching cards use their own profession; assignedJobName is ignored.
-  if (requirementNames.includes(jobCard.name)) {
+  const canRetarget = Boolean(G.standard) && move === 'recruit' && entitled && assignedJobName !== undefined;
+  // Otherwise matching cards use their own profession; assignedJobName is ignored.
+  if (requirementNames.includes(jobCard.name) && !canRetarget) {
     return { valid: true, jobName: jobCard.name, wild: false, consumesEntitlement: entitled };
   }
-  if (!entitled) {
+  const anyCardStarts = move === 'createProject' && hasNode(G, 'data-5');
+  if (!entitled && !anyCardStarts) {
     return invalid('PROJECT_JOB_NOT_REQUIRED', { jobName: jobCard.name });
   }
   if (!assignedJobName) {
@@ -99,7 +108,20 @@ export const resolveJobAssignment = (
   if (!requirementNames.includes(assignedJobName)) {
     return invalid('PROFESSION_TARGET_UNAVAILABLE');
   }
-  return { valid: true, jobName: assignedJobName, wild: false, consumesEntitlement: true };
+  return { valid: true, jobName: assignedJobName, wild: false, consumesEntitlement: entitled };
+};
+
+/** Whether playing this card on these requirements waits for the player to name a profession. */
+export const needsAssignedJobName = (
+  G: ValidatableState,
+  playerID: PlayerID,
+  currentPlayer: PlayerID,
+  jobCard: JobCard,
+  requirementNames: string[],
+  move: 'createProject' | 'recruit',
+): boolean => {
+  const assignment = resolveJobAssignment(G, playerID, currentPlayer, jobCard, requirementNames, undefined, move);
+  return !assignment.valid && assignment.reason === 'PROFESSION_TARGET_REQUIRED';
 };
 
 // Client preflight runs only for the current player. Moves supply the server's currentPlayer.
@@ -174,7 +196,7 @@ export const validateRecruit = (
   }
 
   const assignment = resolveJobAssignment(
-    G, playerID, currentPlayer, jobCard, Object.keys(activeProject.card.requirements), assignedJobName,
+    G, playerID, currentPlayer, jobCard, Object.keys(activeProject.card.requirements), assignedJobName, 'recruit',
   );
   if (!assignment.valid) return assignment;
   // Per-player duplicate / fulfilled checks apply to the profession actually filled
@@ -222,6 +244,16 @@ const validateContributions = (
     }
   }
 
+  if (G.standard) {
+    const totals = new Map<string, number>();
+    for (const c of contributions) {
+      if (!Number.isInteger(c.value) || c.value <= 0) return invalid('CONTRIBUTION_EMPTY');
+      const key = `${c.projectSlotId}:${c.jobName}`;
+      totals.set(key, (totals.get(key) ?? 0) + c.value);
+      const slot = ProjectBoardSelector.getBySlotId(G.table.projectBoard, c.projectSlotId)!;
+      if (ProjectSlotSelector.getJobContribution(slot, c.jobName) + totals.get(key)! > slot.card!.requirements[c.jobName]) return invalid('JOB_REQUIREMENT_FULFILLED');
+    }
+  }
   const totalContributions = getTotalContributionValue(contributions);
   const limit = RuleSelector.getMaxContributionValue(G.rules, actionName);
   if (totalContributions > limit) {
@@ -276,7 +308,7 @@ export const validateDiscardExcessJobCards = (
   if (G.table.fourFreedomsPendingDiscards.length === 0) {
     return invalid('NO_PENDING_DISCARDS');
   }
-  if (cardIds.length !== 2) {
+  if (cardIds.length !== 2 || (G.standard && new Set(cardIds).size !== 2)) {
     return invalid('DISCARD_COUNT_INVALID', { required: 2, selected: cardIds.length });
   }
   for (const id of cardIds) {
@@ -302,6 +334,9 @@ export const validateOvertime = (
   playerID: PlayerID,
   actionName: ActionMoveName,
 ): ValidationResult => {
+  if (standardEvent(G, 'no_overtime')) return invalid('OVERTIME_UNAVAILABLE');
+  if (G.standard && (G.standard.choices.length || G.standard.phase !== 'action' || G.table.actionPhaseDone)) return invalid('ACTION_UNAVAILABLE');
+  if (eventActionBlocked(G, actionName)) return invalid('ACTION_UNAVAILABLE');
   if (!RuleSelector.isActionSlotAvailable(G.rules, actionName)) {
     return invalid('ACTION_UNAVAILABLE');
   }

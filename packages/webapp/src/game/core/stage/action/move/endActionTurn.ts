@@ -11,7 +11,13 @@ export type EndActionTurn = () => void;
  * discardExcessJobCards resolves them.
  */
 export const endActionTurn: GameMove<EndActionTurn> = ({ G, ctx, events }) => {
-  if (ctx.playOrderPos === ctx.numPlayers - 1) {
+  const isLastPlayer = ctx.playOrderPos === ctx.numPlayers - 1;
+  // Standard settles before the turn can end, unless discards are still owed.
+  if (G.standard && !(isLastPlayer && G.table.fourFreedomsPendingDiscards.length > 0)) {
+    G.standard.phase = 'settlement';
+    return;
+  }
+  if (isLastPlayer) {
     G.table.actionPhaseDone = true;
     return;
   }

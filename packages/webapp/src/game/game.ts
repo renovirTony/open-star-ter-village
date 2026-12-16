@@ -1,3 +1,6 @@
+import { advanceStandard, beginStandardEvent, endStandardRound, resetStandardTurn } from './standard/engine';
+import { standardChoice } from './standard/choiceStage';
+import { MAX_PLAYERS, MIN_PLAYERS, roomSetupError } from './standard/config';
 import { Game } from 'boardgame.io';
 import { TurnOrder } from 'boardgame.io/core';
 import { GameState } from './store/store';
@@ -19,6 +22,15 @@ const isLastPlayerOfRound = (ctx: Pick<Ctx, 'playOrderPos' | 'numPlayers'>) =>
   ctx.playOrderPos === ctx.numPlayers - 1;
 
 /**
+ * Whether the current player has nothing left to do. Standard first works
+ * through settlement, choices and draws, and reports 'ready' when they are done.
+ */
+const isTurnOver = (G: GameState, ctx: Ctx) =>
+  G.standard
+    ? G.standard.phase === 'ready'
+    : PlayersSelector.getNumActionTokens(G.players, ctx.currentPlayer) === 0;
+
+/**
  * The round is over once its last player's turn is ending: they ran out of AP
  * or pressed End Turn (endActionTurn/discardExcessJobCards set actionPhaseDone
  * for the last player instead of calling events.endTurn), and any 四大自由
@@ -28,29 +40,26 @@ const isLastPlayerOfRound = (ctx: Pick<Ctx, 'playOrderPos' | 'numPlayers'>) =>
 const isRoundOver = (G: GameState, ctx: Ctx) =>
   isLastPlayerOfRound(ctx) &&
   G.table.fourFreedomsPendingDiscards.length === 0 &&
-  (G.table.actionPhaseDone || PlayersSelector.getNumActionTokens(G.players, ctx.currentPlayer) === 0);
+  (isTurnOver(G, ctx) || (!G.standard && G.table.actionPhaseDone));
 
 export const OpenStarTerVillage: Game<GameState, Record<string, unknown>, GameSetupData> = {
   name: 'OpenStarTerVillage',
-  minPlayers: 2,
-  maxPlayers: 4,
+  minPlayers: MIN_PLAYERS,
+  maxPlayers: MAX_PLAYERS,
   // boardgame.io checks min/maxPlayers only on /create; this also covers playAgain
   // and socket sync, which passes a client's raw (possibly fractional) numPlayers.
   validateSetupData: (setupData, numPlayers) => {
-    if (!(Number.isInteger(numPlayers) && numPlayers >= 2 && numPlayers <= 4)) {
-      return 'numPlayers must be 2 to 4';
-    }
     const projectCardSet = setupData?.projectCardSet;
     if (projectCardSet !== undefined && !isProjectCardSet(projectCardSet)) {
       return `projectCardSet must be one of ${PROJECT_CARD_SETS.join(', ')}`;
     }
-    return undefined;
+    return roomSetupError(setupData, numPlayers);
   },
   setup: setup,
   /**
    * One self-restarting phase per round. CUSTOM_FROM reads G.playOrder only
    * when a phase begins, so ending the phase after the last player's turn is
-   * what lets passStartPlayerToken's optional rotation (G.starterRotation) take effect. boardgame.io's
+   * what lets passStartPlayerToken's optional rotation take effect. boardgame.io's
    * EndPhase runs that turn's onEnd (rotation included) before the next phase
    * reads G.playOrder.
    */
@@ -68,13 +77,17 @@ export const OpenStarTerVillage: Game<GameState, Record<string, unknown>, GameSe
       const { G, ctx } = context;
       // The final event queues endGame in onEnd. boardgame.io can begin the
       // next turn before that event flushes, when the event deck is empty.
+      if (G.standard && G.decks.events.drawPile.length === 0 && !G.table.eventSlot) return;
       if (ctx.playOrderPos === 0 && G.decks.events.drawPile.length > 0) {
         playEventCard(context);
+        beginStandardEvent(G, context.random);
       }
       // 斜槓青年 (marked games only): after the round event is in play, deal
       // the entitled current player their per-turn wild job card.
       offerSlashWildJobCard(context);
+      advanceStandard(context);
     },
+    onMove: advanceStandard,
     /**
      * send current player to action stage.
      * Do not set maxMoves as action points because following reasons
@@ -90,26 +103,33 @@ export const OpenStarTerVillage: Game<GameState, Record<string, unknown>, GameSe
     },
     stages: {
       action,
+      standardChoice,
     },
     endIf: ({ G, ctx }) => {
       // The round phase ends the last player's turn (see isRoundOver).
       if (isLastPlayerOfRound(ctx)) return undefined;
-      return PlayersSelector.getNumActionTokens(G.players, ctx.currentPlayer) === 0 || undefined;
+      return isTurnOver(G, ctx) || undefined;
     },
     onEnd: (context) => {
-      const { ctx } = context;
+      const { G, ctx } = context;
       // Expire the unused 斜槓青年 card and its entitlement before settling/refilling.
-      stripSlashWildJobCards(context.G, ctx.currentPlayer);
-      settleProjects(context);
+      stripSlashWildJobCards(G, ctx.currentPlayer);
+      // Standard already settled and refilled this turn (see advanceStandard).
+      if (!G.standard) settleProjects(context);
       scoreLeftoverActionTokens(context);
-      refill(context);
+      if (G.standard) resetStandardTurn(G, ctx.currentPlayer);
+      else refill(context);
       if (isLastPlayerOfRound(ctx)) {
+        if (G.standard) {
+          endStandardRound(G);
+          if (G.table.eventSlot?.type === 'last_round') G.standard.finishedAt = Date.now();
+        }
         removeEventCard(context);
-        context.G.table.actionPhaseDone = false;
+        G.table.actionPhaseDone = false;
 
         passStartPlayerToken(context);
       }
-      stripSlashWildJobCards(context.G, ctx.currentPlayer);
+      stripSlashWildJobCards(G, ctx.currentPlayer);
     },
   },
   onEnd: ({ G, ctx }) => {

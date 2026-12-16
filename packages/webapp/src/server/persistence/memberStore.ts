@@ -444,6 +444,13 @@ export class MemberPostgresStore extends PostgresStore {
     }
   }
 
+  /** Matches held in memory, without asking PostgreSQL for restorable ones. */
+  listLoadedMatches({ gameName }: { gameName: string }): string[] {
+    return Array.from(this.entries)
+      .filter(([, { metadata }]) => metadata.gameName === gameName)
+      .map(([id]) => id);
+  }
+
   async listMatches(opts?: StorageAPI.ListMatchesOpts): Promise<string[]> {
     const where = opts?.where ?? {};
     const ids = new Set<string>();

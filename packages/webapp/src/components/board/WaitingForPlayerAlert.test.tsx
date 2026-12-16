@@ -13,6 +13,13 @@ describe('WaitingForPlayerAlert', () => {
     expect(alert.textContent).not.toContain('四大自由');
   });
 
+  it('points the viewer to the Standard choice they owe', () => {
+    render(<WaitingForPlayerAlert playerName="Charlie" pendingDiscard={false} ownChoice />);
+    const alert = screen.getByTestId('waiting-for-player-alert');
+    expect(alert.textContent).toContain('請先完成上方的選擇');
+    expect(alert.textContent).not.toContain('等待');
+  });
+
   it('names the player who owes the 四大自由 discard', () => {
     render(<WaitingForPlayerAlert playerName="Charlie" pendingDiscard />);
     const alert = screen.getByTestId('waiting-for-player-alert');

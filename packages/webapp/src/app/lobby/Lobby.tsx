@@ -18,10 +18,13 @@ import { PLAYER_NAME_STORAGE_KEY, isValidPlayerName } from '@/lib/playerName';
 import GameIntentTracker from '@/components/GameIntentTracker';
 import { SESSION_UNAVAILABLE_COPY } from '@/components/members/GameMemberContext';
 import type { MemberNotice } from '@/components/lobby/LobbyNav';
-import { PROJECT_CARD_SET_LABELS } from '@/components/lobby/projectCardSetLabel';
+import StandardRulesFields from '@/components/lobby/StandardRulesFields';
 import {
-  DEFAULT_PROJECT_CARD_SET, PROJECT_CARD_SETS, isProjectCardSet, type ProjectCardSet,
-} from '@/game/core/projectCardSet';
+  DEFAULT_ROOM_RULES, PROJECT_CARD_SET_LABELS, RULESETS, RULESET_LABELS, parseRoomRules, toSetupData,
+  type RoomRules,
+} from '@/components/lobby/roomRules';
+import { PROJECT_CARD_SETS } from '@/game/core/projectCardSet';
+import { STANDARD_RULES_ENABLED } from '@/game/standard/config';
 import {
   createRoom,
   CreatedRoomJoinError,
@@ -36,7 +39,7 @@ import {
 } from './actions';
 
 const PENDING_CREATE = 'open-star-ter-village.create-intent';
-const PENDING_CREATE_CARD_SET = `${PENDING_CREATE}.project-card-set`;
+const PENDING_CREATE_RULES = `${PENDING_CREATE}.rules`;
 const PLAYER_COUNT_OPTIONS = [2, 3, 4] as const;
 
 function CardHeading({
@@ -95,7 +98,7 @@ export default function Lobby({
   const router = useRouter();
   const [playerName, setPlayerName] = React.useState(nickname ?? '');
   const [numPlayers, setNumPlayers] = React.useState<number>(4);
-  const [projectCardSet, setProjectCardSet] = React.useState<ProjectCardSet>(DEFAULT_PROJECT_CARD_SET);
+  const [rules, setRules] = React.useState<RoomRules>(DEFAULT_ROOM_RULES);
   const [matches, setMatches] = React.useState<VisibleMatch[]>([]);
   const [mySeatMatchIDs, setMySeatMatchIDs] = React.useState<Record<string, boolean>>({});
   const [loadError, setLoadError] = React.useState(false);
@@ -117,7 +120,7 @@ export default function Lobby({
   const fetchMatches = React.useCallback(async (silent = false): Promise<boolean> => {
     const requestSequence = ++fetchSequence.current;
     try {
-      const nextMatches = await listPublicMatches();
+      const nextMatches = await listPublicMatches((matchID) => loadCredentials(matchID) !== null);
       if (requestSequence !== fetchSequence.current) return false;
       hasSuccessfulFetch.current = true;
       setMatches(nextMatches);
@@ -155,8 +158,8 @@ export default function Lobby({
       if (count === 2 || count === 3 || count === 4) setNumPlayers(count);
       const savedName = sessionStorage.getItem(`${PENDING_CREATE}.name`);
       if (savedName) setPlayerName(savedName);
-      const savedCardSet = sessionStorage.getItem(PENDING_CREATE_CARD_SET);
-      if (isProjectCardSet(savedCardSet)) setProjectCardSet(savedCardSet);
+      const savedRules = parseRoomRules(sessionStorage.getItem(PENDING_CREATE_RULES));
+      if (savedRules) setRules(savedRules);
     }
   }, [destination, nickname]);
 
@@ -201,12 +204,12 @@ export default function Lobby({
 
     try {
       const credentials = await createRoom(
-        trimmedPlayerName, numPlayers, Boolean(nickname), createdMatch.current, projectCardSet,
+        trimmedPlayerName, numPlayers, Boolean(nickname), createdMatch.current, toSetupData(rules),
       );
       saveCredentials(credentials);
       sessionStorage.removeItem(PENDING_CREATE);
       sessionStorage.removeItem(`${PENDING_CREATE}.name`);
-      sessionStorage.removeItem(PENDING_CREATE_CARD_SET);
+      sessionStorage.removeItem(PENDING_CREATE_RULES);
       router.push(`/game/${credentials.matchID}`);
     } catch (error) {
       if (error instanceof CreatedRoomJoinError) createdMatch.current = error.matchID;
@@ -216,6 +219,9 @@ export default function Lobby({
       setIsCreating(false);
     }
   };
+
+  // A half-made room already has its size and rules.
+  const rulesLocked = isCreating || Boolean(createdMatch.current);
 
   // A host-seat join that committed but lost its response leaves the room
   // half-made: a guest has no replay ID, so retrying it only gets 409s (and a
@@ -297,7 +303,7 @@ export default function Lobby({
                     onClick={() => {
                       sessionStorage.setItem(PENDING_CREATE, String(numPlayers));
                       sessionStorage.setItem(`${PENDING_CREATE}.name`, playerName);
-                      sessionStorage.setItem(PENDING_CREATE_CARD_SET, projectCardSet);
+                      sessionStorage.setItem(PENDING_CREATE_RULES, JSON.stringify(toSetupData(rules)));
                     }}
                   >登入後開房 · Sign in to create</Link>
                 </Note>
@@ -319,16 +325,43 @@ export default function Lobby({
                 options={PLAYER_COUNT_OPTIONS}
                 value={numPlayers as (typeof PLAYER_COUNT_OPTIONS)[number]}
                 onChange={(count) => setNumPlayers(count)}
-                disabled={isCreating || Boolean(createdMatch.current)}
+                disabled={rulesLocked}
               />
               <Segmented
                 label="專案卡 · Project cards"
                 options={PROJECT_CARD_SETS}
-                value={projectCardSet}
-                onChange={setProjectCardSet}
+                value={rules.projectCardSet}
+                onChange={(projectCardSet) => setRules({ ...rules, projectCardSet })}
                 formatOption={(set) => PROJECT_CARD_SET_LABELS[set]}
-                disabled={isCreating || Boolean(createdMatch.current)}
+                disabled={rulesLocked}
               />
+              {STANDARD_RULES_ENABLED && (
+                <div>
+                  <Segmented
+                    label="遊戲規則 · Rules"
+                    options={RULESETS}
+                    value={rules.ruleset}
+                    onChange={(ruleset) => setRules({ ...rules, ruleset })}
+                    formatOption={(ruleset) => RULESET_LABELS[ruleset]}
+                    disabled={rulesLocked}
+                  />
+                  <div style={{ marginTop: 4, fontSize: 12, color: 'var(--ink-mute)' }}>
+                    {rules.ruleset === 'simple'
+                      ? '只使用 1～2★ 專案。'
+                      : '加入星源樹；影響力超過 20 後，補牌時可抽 3～4★ 進階專案。'}
+                  </div>
+                </div>
+              )}
+              {rules.ruleset === 'tree-poc-v1' && (
+                <StandardRulesFields
+                  numPlayers={numPlayers}
+                  options={rules.standardOptions}
+                  experiments={rules.experiments}
+                  onOptionsChange={(standardOptions) => setRules({ ...rules, standardOptions })}
+                  onExperimentsChange={(experiments) => setRules({ ...rules, experiments })}
+                  disabled={rulesLocked}
+                />
+              )}
             </div>
             {createError && <p role="alert" className="member-error">{createError}</p>}
             <StickerButton

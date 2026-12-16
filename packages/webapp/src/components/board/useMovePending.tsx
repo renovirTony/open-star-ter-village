@@ -1,10 +1,11 @@
 import React from 'react';
 import type { GameContext } from '@/components/GameContextHelpers';
 import { action } from '@/game/core/stage/action/action';
+import { standardChoice } from '@/game/standard/choiceStage';
 
 /** Moves the client must not run locally (hidden-info, `client: false`). */
 export const SERVER_ONLY_MOVES: ReadonlySet<string> = new Set(
-  Object.entries(action.moves ?? {})
+  Object.entries({ ...action.moves, ...standardChoice.moves })
     .filter(([, move]) => typeof move === 'object' && 'client' in move && move.client === false)
     .map(([name]) => name),
 );

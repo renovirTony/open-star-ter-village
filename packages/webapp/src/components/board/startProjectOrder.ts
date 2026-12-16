@@ -1,7 +1,7 @@
 import type { PlayerID } from 'boardgame.io';
 import type { JobCard, ProjectCard } from '@/game';
-import { isLiveSlashWildJobCard, isSlashWildJobCard, requiresAssignedJobName } from '@/game/core/slashWildJob';
-import { validateCreateProject, type ValidatableState } from '@/game/core/stage/action/validate';
+import { isLiveSlashWildJobCard, isSlashWildJobCard } from '@/game/core/slashWildJob';
+import { needsAssignedJobName, validateCreateProject, type ValidatableState } from '@/game/core/stage/action/validate';
 import { PlayersSelector } from '@/game/store/slice/players';
 import { canPass } from './actionPanel';
 
@@ -38,7 +38,7 @@ export function pairTier(
 ): StartTier {
   if (!isAvailableStartJob(G, playerID, currentPlayer, job)) return 'disabled';
   const requirements = Object.keys(project.requirements);
-  const wild = requiresAssignedJobName(G.rules, playerID, job, requirements);
+  const wild = needsAssignedJobName(G, playerID, currentPlayer, job, requirements, 'createProject');
   // START can use any required profession for a wild pair, so one is enough to probe.
   const assigned = wild ? requirements[0] : undefined;
   if (!canPass((opts) => validateCreateProject(G, playerID, project.id, job.id, assigned, opts, currentPlayer))) {
@@ -103,7 +103,7 @@ export function isWildPair(G: ValidatableState, playerID: PlayerID, currentPlaye
   const project = picks.projectId ? PlayersSelector.getProjectCardById(G.players, playerID, picks.projectId) : undefined;
   const job = G.table.jobSlots.find((card) => card.id === picks.jobId);
   return !!project && !!job && isAvailableStartJob(G, playerID, currentPlayer, job) &&
-    requiresAssignedJobName(G.rules, playerID, job, Object.keys(project.requirements));
+    needsAssignedJobName(G, playerID, currentPlayer, job, Object.keys(project.requirements), 'createProject');
 }
 
 export type StartReconcile = { picks: StartPicks; assignedJobName: string | null };
@@ -131,7 +131,7 @@ export function reconcileStartPicks(
     return { picks, assignedJobName: null };
   }
   const requirements = Object.keys(project.requirements);
-  if (requiresAssignedJobName(G.rules, playerID, job, requirements)) {
+  if (needsAssignedJobName(G, playerID, currentPlayer, job, requirements, 'createProject')) {
     return {
       picks,
       assignedJobName: assignedJobName && requirements.includes(assignedJobName) ? assignedJobName : null,

@@ -22,6 +22,11 @@ export const discardExcessJobCards: GameMove<DiscardExcessJobCards> = ({ G, ctx,
   JobSlotsMutator.removeJobCards(G.table.jobSlots, cardsToDiscard);
   discardJobCards(G, cardsToDiscard);
   G.table.fourFreedomsPendingDiscards = [];
+  if (G.standard) {
+    G.table.actionPhaseDone = false;
+    G.standard.phase = 'settlement';
+    return;
+  }
   if (ctx.playOrderPos === ctx.numPlayers - 1) {
     G.table.actionPhaseDone = true;
     return;

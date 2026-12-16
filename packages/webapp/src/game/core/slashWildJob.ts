@@ -67,27 +67,6 @@ export const isLiveSlashWildJobCard = (
   card.id === getSlashWildJobCardId(currentPlayer, G.table.round) &&
   canPlaySlashWildJobCard(G.rules, currentPlayer, card);
 
-/**
- * Whether playing `jobCard` onto a project with `requirementNames` needs a
- * player-chosen assignedJobName based on the rules alone.
- *  - marked games: only for the player's own wild card, subject to its turn and round;
- *  - legacy games: a mismatched ordinary card while the entitlement is unspent.
- */
-export const requiresAssignedJobName = (
-  rules: Rule,
-  playerID: PlayerID,
-  jobCard: JobCard,
-  requirementNames: string[],
-): boolean => {
-  if (RuleSelector.isSlashWildJobCardEnabled(rules)) {
-    return canPlaySlashWildJobCard(rules, playerID, jobCard);
-  }
-  return (
-    !requirementNames.includes(jobCard.name) &&
-    RuleSelector.canIgnoreFirstWorkerRequirement(rules, playerID)
-  );
-};
-
 /** Turn-begin hook: deal the entitled current player their wild card. */
 export const offerSlashWildJobCard: GameHookHandler = ({ G, ctx }) => {
   const { currentPlayer } = ctx;
@@ -134,7 +113,7 @@ export const discardJobCards = (G: Pick<GameState, 'decks'>, cards: JobCard[]): 
   DeckMutator.discard(G.decks.jobs, cards.filter((card) => !isSlashWildJobCard(card)));
 };
 
-type Shuffler = Pick<FnContext['random'], 'Shuffle'>;
+export type Shuffler = Pick<FnContext['random'], 'Shuffle'>;
 
 /** Draw job cards; a short job deck is topped up with the shuffled discards first. */
 export const drawJobCards = (G: Pick<GameState, 'decks'>, n: number, random: Shuffler): JobCard[] =>

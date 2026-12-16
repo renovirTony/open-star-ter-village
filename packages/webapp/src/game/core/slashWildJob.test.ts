@@ -26,6 +26,7 @@ import {
   validateRecruit,
   validateRemoveAndRefillJobs,
   ValidationResult,
+  needsAssignedJobName,
 } from '@/game/core/stage/action/validate';
 import { EventCard, JobCard, ProjectCard } from '@/game/card';
 import {
@@ -38,7 +39,6 @@ import {
   getSlashWildJobCardOwner,
   isSlashWildJobCard,
   offerSlashWildJobCard,
-  requiresAssignedJobName,
   stripSlashWildJobCards,
 } from './slashWildJob';
 import rawEventCards from '@/game/data/card/events.json';
@@ -142,19 +142,19 @@ describe('slash wild job helpers', () => {
     expect(getNumRealJobSlots(slots)).toBe(2);
   });
 
-  it('requiresAssignedJobName: marked → only the own wild card; legacy → mismatched while entitled', () => {
+  it('needsAssignedJobName: marked → only the own wild card; legacy → mismatched while entitled', () => {
     const marked = makeG();
     const names = Object.keys(PROJECT.requirements);
-    expect(requiresAssignedJobName(marked.rules, '0', WILD_0, names)).toBe(true);
-    expect(requiresAssignedJobName(marked.rules, '0', WILD_1, names)).toBe(false);
-    expect(requiresAssignedJobName(marked.rules, '0', LAWYER, names)).toBe(false);
-    expect(requiresAssignedJobName(marked.rules, '0', ENGINEER, names)).toBe(false);
+    expect(needsAssignedJobName(marked, '0', '0', WILD_0, names, 'createProject')).toBe(true);
+    expect(needsAssignedJobName(marked, '0', '0', WILD_1, names, 'createProject')).toBe(false);
+    expect(needsAssignedJobName(marked, '0', '0', LAWYER, names, 'createProject')).toBe(false);
+    expect(needsAssignedJobName(marked, '0', '0', ENGINEER, names, 'createProject')).toBe(false);
 
     const legacy = makeG({ marked: false });
-    expect(requiresAssignedJobName(legacy.rules, '0', LAWYER, names)).toBe(true);
-    expect(requiresAssignedJobName(legacy.rules, '0', ENGINEER, names)).toBe(false);
+    expect(needsAssignedJobName(legacy, '0', '0', LAWYER, names, 'createProject')).toBe(true);
+    expect(needsAssignedJobName(legacy, '0', '0', ENGINEER, names, 'createProject')).toBe(false);
     RuleMutator.consumeIgnoreFirstWorkerRequirement(legacy.rules, '0');
-    expect(requiresAssignedJobName(legacy.rules, '0', LAWYER, names)).toBe(false);
+    expect(needsAssignedJobName(legacy, '0', '0', LAWYER, names, 'createProject')).toBe(false);
   });
 });
 

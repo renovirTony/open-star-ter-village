@@ -2,6 +2,7 @@ import { Ctx, PlayerID } from "boardgame.io";
 import { ClientGameState, GameState } from "../store/store";
 import { ClientPlayers } from "../store/slice/players";
 import { isLiveSlashWildJobCard, isSlashWildJobCard } from "./slashWildJob";
+import { publicHistory } from '../standard/history';
 
 export const playerView = ({ G, ctx, playerID }: { G: GameState; ctx: Ctx; playerID: PlayerID | null }): ClientGameState => {
   const { decks, players, ...view } = G;
@@ -30,9 +31,17 @@ export const playerView = ({ G, ctx, playerID }: { G: GameState; ctx: Ctx; playe
     }
     : view.table;
 
+  // Telemetry is balance data for bots and debug mode only; players never receive it.
+  const standard = view.standard && { ...view.standard };
+  if (standard) {
+    delete standard.telemetry;
+    standard.log = publicHistory(standard.log);
+  }
+
   return {
     ...view,
     table,
+    ...(standard ? { standard } : {}),
     players: publicPlayers,
   };
 }

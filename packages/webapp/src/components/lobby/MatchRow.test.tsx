@@ -78,6 +78,18 @@ describe('MatchRow actions', () => {
   });
 });
 
+describe('MatchRow ruleset', () => {
+  it('labels Standard rooms', () => {
+    const standardMatch = { ...match, setupData: { ruleset: 'tree-poc-v1' } } as VisibleMatch['match'];
+    const { getByTestId } = renderRow('Waiting', false, { rowMatch: standardMatch });
+    expect(getByTestId('match-ruleset').textContent).toContain('標準版');
+  });
+
+  it('leaves Simplified rooms unlabeled', () => {
+    expect(renderRow('Waiting', false).queryByTestId('match-ruleset')).toBeNull();
+  });
+});
+
 describe('MatchRow project card set', () => {
   it('labels rooms that deal the v2 deck', () => {
     const v2Match = { ...match, setupData: { projectCardSet: 'v2' } } as VisibleMatch['match'];

@@ -1,3 +1,6 @@
+import { feature, hasNode, mainJobs } from '@/game/standard/tree';
+import { enqueue } from '@/game/standard/engine';
+import { trackInitiation } from '@/game/standard/telemetry';
 import { ProjectBoardMutator, ProjectBoardSelector } from '@/game/store/slice/projectBoard';
 import { ProjectSlotMutator } from '@/game/store/slice/projectSlot/projectSlot';
 import { GameMove } from '@/game/core/type';
@@ -58,11 +61,17 @@ export const createProject: GameMove<CreateProject> = ({ G, ctx, playerID, rando
   const initialContributionValue = RuleSelector.getAssignWorkerInitialContributionValue(G.rules, 'createProject');
   // 斜槓青年: the wild card (or a legacy override) records its contribution
   // under the player-chosen required position, never under its own name.
-  ProjectSlotMutator.assignWorker(projectSlot, assignment.jobName, playerID, initialContributionValue);
+  const { jobName } = assignment;
+  // Source 3: v1 rewards an engineer card; v2 rewards filling one of the card's main jobs.
+  const source3 = hasNode(G, 'source-3') && (feature(G, 'sources') === 'engineer' ? jobCard.name === '工程師' : mainJobs(projectCard).includes(jobName));
+  const startValue = source3 ? 3 : initialContributionValue;
+  ProjectSlotMutator.assignWorker(projectSlot, jobName, playerID, G.standard ? Math.min(startValue, projectCard.requirements[jobName]) : startValue);
 
   // Refill job card (counts real cards only; the wild card is not a market slot)
   refillJobSlots(G, random);
 
+  trackInitiation(G, projectCard, playerID);
+  if (hasNode(G, 'government-4')) enqueue(G, 'government4', playerID, projectCard.id);
   const victoryPoints = RuleSelector.getActionVictoryPoints(G.rules, 'createProject');
   ScoreBoardMutator.add(G.table.scoreBoard, playerID, victoryPoints);
 
